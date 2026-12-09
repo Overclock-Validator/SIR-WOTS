@@ -4,7 +4,7 @@
 
 Stateless post-quantum signatures pose a tradeoff on Solana. A hash-based SLH-DSA-128s signature takes **7,856 bytes**, exceeding the **1,232-byte** limit for an entire legacy or v0 transaction. Falcon-512 uses lattice cryptography and has a **666-byte** padded signature and an **897-byte** public key. [SLH-DSA parameters](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.205.pdf) · [Solana transaction format](https://solana.com/developers/docs/core/transactions/transaction-structure) · [Falcon parameters](https://falcon-sign.info/)
 
-**SIR-WOTS uses mutable on-chain account state** to fit a SHA-256 authorization into **498 bytes**. On one Zen 5 core, the native C++ verifier processed **252K authorizations/s** individually and **299K/s** in batches of 128 (about **4.0 µs** and **3.3 µs** per authorization, respectively). On Solana, a relayer signs the outer transaction with Ed25519 and pays the fee. The wallet program separately verifies the SIR-WOTS authorization before it releases funds. [Zen 5 benchmark](#ryzen-7-9700x-benchmark) · [Solana architecture](#solana)
+**SIR-WOTS uses mutable on-chain account state** to fit a SHA-256 authorization into **498 bytes**. On one Zen 5 core, the native C++ verifier processed **252K authorizations/s** individually and **299K/s** in batches of 128 (about **4.0 µs** and **3.3 µs** per authorization, respectively). On Solana today, Ed25519 authorizes the relayer’s fee payment. Spending from the wallet requires a separate SIR-WOTS authorization. [Zen 5 benchmark](#ryzen-7-9700x-benchmark) · [Solana architecture](#solana)
 
 ## Why SIR-WOTS?
 
@@ -64,6 +64,8 @@ A proposed classical random-oracle bound for forging a new payload after one sig
 
 Rust, C++, and Go implement the frozen SIR-WOTS-128 v1 wire format. Each chain step hashes the full 32-byte context ID, a two-byte chain index, a two-byte step index, and a 16-byte node. The 52-byte input fits in one padded SHA-256 block. A four-chain grouped decoder maps the 128-bit digest of the 152-byte challenge to chain distances. The shared vector covers the 498-byte authorization, expected root, challenge digest, and all 29 chain positions. The C++ test verifies the Rust signature with both scalar and AVX-512 paths and rejects a modified opening. [Wire specification](research/sirwots_v1/SPEC_V1.md) · [Signed vector](research/sirwots_v1/test_vector_v1.h)
 
+The native C++ and Go (Plan 9 assembly) AVX-512 verifiers benchmark the signature algorithm on a CPU. They provide a baseline for comparisons with native Falcon-512 and SLH-DSA verifiers and for evaluating validator integration, including in Mithril. The Rust sBPF wallet verifies during transaction execution on unmodified Solana using the existing `sol_sha256` syscall. The native timings below measure CPU verification alone.
+
 ### Ryzen 7 9700X benchmark
 
 On December 9, 2026, the C++ AVX-512 verifier reached **251,785 verifications/core/s** for individual authorizations (3.97 µs each). At a batch size of 128, it reached **299,189 verifications/core/s** (3.34 µs per signature).
@@ -121,7 +123,7 @@ The single-device CLI can create a wallet, receive and send test SOL, and resume
 
 ### Signing on multiple devices
 
-The wallet program stores its signing state in a program-owned account. A separate program-derived address (PDA) holds the test SOL and serves as the stable receiving address. The state account stores a **96-byte wallet header** and **24 bytes per lane**, with room in the format for up to 16 lanes. A four-lane wallet uses **192 bytes of account data**, including its shared recovery root. A phone and a hardware signer can each use their own lane and prepare payments independently. Payments on different lanes can land in either order if wallet-wide checks, such as the spending limit, allow both. Both transactions still write to the same Solana account. [Account layout](research/sirwots_solana_wallet/src/solana_program.rs) · [Wallet transitions](research/sirwots_solana_wallet/src/wallet.rs)
+The bank loads the wallet’s signing state from an ordinary program-owned Solana account during transaction execution. The TPU’s earlier, stateless signature check needs no lane data or mutable key registry. A separate program-derived address (PDA) holds the test SOL and serves as the stable receiving address. The state account stores a **96-byte wallet header** and **24 bytes per lane**, with room in the format for up to 16 lanes. A four-lane wallet uses **192 bytes of account data**, including its shared recovery root. A phone and a hardware signer can each use their own lane and prepare payments independently. Payments on different lanes can land in either order if wallet-wide checks, such as the spending limit, allow both. Both transactions still write to the same Solana account. [Account layout](research/sirwots_solana_wallet/src/solana_program.rs) · [Wallet transitions](research/sirwots_solana_wallet/src/wallet.rs) · [Solana transaction pipeline](https://solana.com/developers/docs/core/transactions/transaction-pipeline)
 
 ### Execution, retries and cold recovery
 
@@ -148,12 +150,13 @@ The 1,232-byte limit for legacy and v0 transactions applies to the whole seriali
 
 ### Programmatic Signer integration
 
-SIR-WOTS replaces Ed25519 for wallet spending authorization. Each signing lane keeps its 24 bytes of rotating key state in the wallet account. The wallet program verifies each authorization using Solana’s existing `sol_sha256` syscall, so the base-layer signature verifier can stay stateless.
+Ed25519 is a requirement of today’s outer transaction format. The SIR-WOTS signing and verification algorithms use SHA-256.
 
-- **On unmodified Solana today**, the relayer’s Ed25519 signature pays for submission. A payment from the wallet’s program-derived address (PDA) requires a valid **498-byte SIR-WOTS authorization**. Even someone who obtains the relayer’s fee-payer key cannot use that key alone to authorize a payment from the wallet.
-- **With Solana’s Programmatic Signer model**, a relayer still signs the outer transaction and pays the fee. The PDA gets signer privileges for the approved inner instructions. The published implementation verifies an Ed25519 approval. A SIR-WOTS integration would replace that inner approval while retaining the outer Ed25519 signature. [Programmatic Signer documentation](https://www.solana-program.com/docs/programmatic-signer)
+- **On unmodified Solana today**, the relayer signs the outer transaction and pays its fee. The funds live in the wallet PDA. Even a forged relayer signature confers no spending authority over those funds. A payment requires a valid **498-byte SIR-WOTS authorization**.
+- **With Programmatic Signer**, the relayer still signs and pays for the outer transaction. Today’s implementation checks an Ed25519 approval and grants a PDA signer privileges for the approved inner instructions. A SIR-WOTS integration would replace that inner approval. [Programmatic Signer documentation](https://www.solana-program.com/docs/programmatic-signer)
+- **With future native runtime support**, a transaction could omit Ed25519 entirely if the protocol accepted SIR-WOTS for both spending and fee payment and required no other Ed25519 signer. A faster native verifier alone does not change the fee-payer rule. [Solana transaction structure](https://solana.com/developers/docs/core/transactions/transaction-structure)
 
-Solana’s Programmatic Signer uses a similar off-chain approval, relayer and executor flow. Its documentation describes that flow as an alternative to durable nonces and links the proposed nonce removal in SIMD-0723. SIR-WOTS currently provides its own feature-gated SBF entrypoint, account serializer and CPI dispatcher. The local validator exercises the SBF program with a real System Program transfer. Programmatic Signer interoperability still needs testing. [Programmatic Signer](https://www.solana-program.com/docs/programmatic-signer) · [Instruction processor](research/sirwots_solana_wallet/src/solana_program.rs)
+Programmatic Signer documents its relayer flow as an alternative to durable nonces and links the proposed nonce removal in SIMD-0723. The local validator exercises SIR-WOTS’s own sBPF entrypoint and CPI dispatcher with a System Program transfer. Programmatic Signer interoperability still needs testing. [Programmatic Signer](https://www.solana-program.com/docs/programmatic-signer) · [Instruction processor](research/sirwots_solana_wallet/src/solana_program.rs)
 
 **What the wallet authorizes.** For `AuthorizeAndExecute`, the signer and wallet program hash the same fields in order: the four ASCII bytes `MCA2`, the declared amount (8 bytes, big-endian), target program ID (32 bytes), account count (1 byte), ordered account records, and the target instruction data. Each record contains the 32-byte public key, one writable byte and one signer byte (0 or 1 each). Duplicate positions count. The dispatcher constructs the target instruction from the same account list used for verification. The maximum is 16 target accounts. [Instruction processor](research/sirwots_solana_wallet/src/solana_program.rs)
 
@@ -177,6 +180,12 @@ cd research/sirwots_solana_wallet
 cargo check --no-default-features --features solana-sbf
 cargo test --release -- --nocapture
 ```
+
+### Validator votes, wallet payments and out-of-order messages
+
+In Anza’s **Ax** proposal for Quantumglow, validators exchange and cache one-time public keys in advance, so consensus votes between them can omit Merkle paths. For user accounts, SIR-WOTS avoids a network-wide cache of wallet keys. Each **498-byte** payment authenticates `next_pk` and renews the lane’s **24 bytes** of state without a fixed tree of future payments. Independent lanes can authorize transactions for different Constellation proposers before either lands. Execution still observes wallet-wide limits and account write locks. [Alpenglow white paper, §5.2](https://drive.google.com/file/d/1RPJ9OyohFMuFfLmTB5ydPYlrKTIlUxq9/view) · [New Constellation proposal](https://acrux.computer/paper/new-constellation-v1.0.pdf)
+
+For shreds, gossip and proposer messages that may arrive out of order, the research bundle’s `research/sirwots_go/xmss_shred.go` reuses the same `29/25/302` constant-sum Winternitz core. Each **XMSS-SirWOTS** signature carries a Merkle path to an authenticated window root, so it can be verified without waiting for earlier messages. Height 4 gives **550 bytes** and 16 leaves, one per slot for a proposer in a proposed 16-slot Constellation window. Height 8 gives **614 bytes** and 256 leaves, enough for 256 FEC sets at one leaf per set. The signer must enforce one-time use of each leaf.
 
 ## Design origins
 
