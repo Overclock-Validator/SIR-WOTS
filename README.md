@@ -1,8 +1,8 @@
 # SirWOTS
 
-SirWOTS (Sequentially Independent, Renewable Winternitz One-Time Signatures) is a research prototype for authorizing actions on a stateful account. A signing lane holds a commitment to its current one-time key. Each authorization signs both an action and the next key commitment. Accepting it advances the lane by one generation while the account retains its identity.
+SirWOTS (Sequentially Independent, Renewable Winternitz One-Time Signatures) is a research prototype for authorizing actions on a stateful account. Each 498-byte authorization signs an action and rotates the account’s signing lane to its next one-time key. On one Ryzen 7 9700X core with AVX-512, verification took **about 4 µs for one signature**, or **about 3.3 µs per signature in batches of 128**.
 
-The current SirWOTS-128 profile uses a **498-byte authorization**, **24 bytes of cryptographic state per lane**, and **302 SHA-256 chain steps per verification**. These figures exclude the transaction envelope, shared wallet metadata, signer storage, challenge hashing and endpoint hashing as applicable. The security of the complete signature scheme remains an open research question.
+Each lane stores a 16-byte key commitment and an 8-byte generation counter. Verification takes 302 SHA-256 chain steps plus the context, challenge and endpoint hashes. The security of the complete signature scheme remains an open research question.
 
 ## Design origins
 
