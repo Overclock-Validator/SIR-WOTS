@@ -1,0 +1,6 @@
+name = "rotwots128"
+version = "0.1.0"
+defaultTargets = ["RotWots128"]
+
+[[lean_lib]]
+name = "RotWots128"

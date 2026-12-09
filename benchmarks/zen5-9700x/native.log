@@ -1,0 +1,241 @@
+Wed Dec  9 18:25:00 UTC 2026
+CPU(s):                                  16
+On-line CPU(s) list:                     0-15
+Model name:                              AMD Ryzen 7 9700X 8-Core Processor
+CPU(s) scaling MHz:                      43%
+Flags:                                   fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush mmx fxsr sse sse2 ht syscall nx mmxext fxsr_opt pdpe1gb rdtscp lm constant_tsc rep_good amd_lbr_v2 nopl xtopology nonstop_tsc cpuid extd_apicid aperfmperf rapl pni pclmulqdq monitor ssse3 fma cx16 sse4_1 sse4_2 movbe popcnt aes xsave avx f16c rdrand lahf_lm cmp_legacy svm extapic cr8_legacy abm sse4a misalignsse 3dnowprefetch osvw ibs skinit wdt tce topoext perfctr_core perfctr_nb bpext perfctr_llc mwaitx cpuid_fault cpb cat_l3 cdp_l3 hw_pstate ssbd mba perfmon_v2 ibrs ibpb stibp ibrs_enhanced vmmcall fsgsbase tsc_adjust bmi1 avx2 smep bmi2 erms invpcid cqm rdt_a avx512f avx512dq rdseed adx smap avx512ifma clflushopt clwb avx512cd sha_ni avx512bw avx512vl xsaveopt xsavec xgetbv1 xsaves cqm_llc cqm_occup_llc cqm_mbm_total cqm_mbm_local user_shstk avx_vnni avx512_bf16 clzero irperf xsaveerptr rdpru wbnoinvd cppc arat npt lbrv svm_lock nrip_save tsc_scale vmcb_clean flushbyasid decodeassists pausefilter pfthreshold avic v_vmsave_vmload vgif x2avic v_spec_ctrl vnmi avx512vbmi umip pku ospke avx512_vbmi2 gfni vaes vpclmulqdq avx512_vnni avx512_bitalg avx512_vpopcntdq rdpid bus_lock_detect movdiri movdir64b overflow_recov succor smca fsrm avx512_vp2intersect flush_l1d amd_lbr_pmc_freeze
+g++ (Ubuntu 15.2.0-16ubuntu1) 15.2.0
+0,8
+performance
+pid 528351's current affinity list: 0-15
+a6a72c482e380271b49ec3f0218d39153191e93a78c1e734b8a2773d5606fde5  bench_sirwots_turbo
+a218f744bd869383a4b77d3c935fd2a6a9d50766cf74a4acb16ef55394589cc9  bench_sirwots_turbo.cpp
+4fc1153fbb722b2b364dca9910400512cf5dbe3079afc1dfa1fc9a2445431140  sirwots_turbo.hpp
+c18af74baa2fc0d291443cbd91fab986d47430b8fa5e754f8c6b9f8ae670afc8  rotwots_fast.hpp
+c663d9fb03849a2a42143a3a201eeaf5883a1cc44ce685830c0040919aaccae7  rotwots_sha256.hpp
+9566b92c3b41b922fade2e92fa275489cbfe84e8b92036518fa1b92241dca032  sha256_simd.hpp
+BEGIN avx512
+=== SirWOTS TURBO Verifier (Zero-Div u128/u64 + Zero-Pruned 20B SHA-256 + Bucketed Lockstep) ===
+Active backend: AVX-512 (16-way vpternlogd, IV_g)
+
+| Profile                    |  Auth | Iso p50 | Unrank |      Iso 1-core |    Batch 1-core |
+|----------------------------|-------|---------|--------|-----------------|-----------------|
+| SirWOTS 29/25/302 ExpSalt  | 498 B |  4.54us | 0.37us |     218452 /c/s |     276645 /c/s |
+| SirWOTS 29/28/277 ImpSalt  | 486 B |  4.73us | 0.37us |     210312 /c/s |     295440 /c/s |
+| SirWOTS 28/28/334 ExpSalt  | 486 B |  4.43us | 0.38us |     224628 /c/s |     255081 /c/s |
+| SirWOTS 30/28/245 ExpSalt  | 502 B |  4.41us | 0.34us |     225424 /c/s |     327233 /c/s |
+
+=== Batch-Size Sweep (SirWOTS 29/25/302 ExpSalt, 498 B, distinct randomized sigs, 1-core) ===
+| Batch |   us / sig |  us / batch |     1-core rate |  vs B=1 |
+|-------|------------|-------------|-----------------|---------|
+|     1 |     4.80us |       4.8us |     208160 /c/s |   1.00x |
+|     2 |     3.98us |       8.0us |     251529 /c/s |   1.21x |
+|     4 |     3.81us |      15.2us |     262655 /c/s |   1.26x |
+|     8 |     3.78us |      30.2us |     264614 /c/s |   1.27x |
+|    16 |     3.68us |      58.8us |     272073 /c/s |   1.31x |
+|    32 |     3.69us |     118.0us |     271184 /c/s |   1.30x |
+|    64 |     3.67us |     235.1us |     272238 /c/s |   1.31x |
+|   128 |     3.68us |     471.2us |     271621 /c/s |   1.30x |
+
+ALL SIRWOTS TURBO GATES PASSED!
+END avx512 exit=0
+BEGIN shani
+=== SirWOTS TURBO Verifier (Zero-Div u128/u64 + Zero-Pruned 20B SHA-256 + Bucketed Lockstep) ===
+Active backend: SHA-NI (2-way interleaved, IV_g)
+
+| Profile                    |  Auth | Iso p50 | Unrank |      Iso 1-core |    Batch 1-core |
+|----------------------------|-------|---------|--------|-----------------|-----------------|
+| SirWOTS 29/25/302 ExpSalt  | 498 B |  6.90us | 0.38us |     143951 /c/s |     149159 /c/s |
+| SirWOTS 29/28/277 ImpSalt  | 486 B |  6.37us | 0.37us |     156167 /c/s |     160557 /c/s |
+| SirWOTS 28/28/334 ExpSalt  | 486 B |  7.47us | 0.38us |     133502 /c/s |     136581 /c/s |
+| SirWOTS 30/28/245 ExpSalt  | 502 B |  5.72us | 0.34us |     173984 /c/s |     179253 /c/s |
+
+=== Batch-Size Sweep (SirWOTS 29/25/302 ExpSalt, 498 B, distinct randomized sigs, 1-core) ===
+| Batch |   us / sig |  us / batch |     1-core rate |  vs B=1 |
+|-------|------------|-------------|-----------------|---------|
+|     1 |     6.82us |       6.8us |     146669 /c/s |   1.00x |
+|     2 |     6.76us |      13.5us |     148034 /c/s |   1.01x |
+|     4 |     6.71us |      26.8us |     149088 /c/s |   1.02x |
+|     8 |     6.71us |      53.7us |     148935 /c/s |   1.02x |
+|    16 |     6.75us |     107.9us |     148248 /c/s |   1.01x |
+|    32 |     6.76us |     216.2us |     148002 /c/s |   1.01x |
+|    64 |     6.76us |     432.5us |     147967 /c/s |   1.01x |
+|   128 |     6.77us |     867.0us |     147644 /c/s |   1.01x |
+
+ALL SIRWOTS TURBO GATES PASSED!
+END shani exit=0
+BEGIN avx2
+=== SirWOTS TURBO Verifier (Zero-Div u128/u64 + Zero-Pruned 20B SHA-256 + Bucketed Lockstep) ===
+Active backend: AVX2 (8-way, IV_g)
+
+| Profile                    |  Auth | Iso p50 | Unrank |      Iso 1-core |    Batch 1-core |
+|----------------------------|-------|---------|--------|-----------------|-----------------|
+| SirWOTS 29/25/302 ExpSalt  | 498 B |  8.35us | 0.38us |     119222 /c/s |     125987 /c/s |
+| SirWOTS 29/28/277 ImpSalt  | 486 B |  7.65us | 0.37us |     130143 /c/s |     135899 /c/s |
+| SirWOTS 28/28/334 ExpSalt  | 486 B |  9.15us | 0.38us |     108884 /c/s |     115028 /c/s |
+| SirWOTS 30/28/245 ExpSalt  | 502 B |  6.88us | 0.34us |     144802 /c/s |     152226 /c/s |
+
+=== Batch-Size Sweep (SirWOTS 29/25/302 ExpSalt, 498 B, distinct randomized sigs, 1-core) ===
+| Batch |   us / sig |  us / batch |     1-core rate |  vs B=1 |
+|-------|------------|-------------|-----------------|---------|
+|     1 |     8.44us |       8.4us |     118446 /c/s |   1.00x |
+|     2 |     8.18us |      16.4us |     122209 /c/s |   1.03x |
+|     4 |     8.04us |      32.2us |     124353 /c/s |   1.05x |
+|     8 |     8.04us |      64.3us |     124367 /c/s |   1.05x |
+|    16 |     8.02us |     128.4us |     124644 /c/s |   1.05x |
+|    32 |     8.01us |     256.3us |     124838 /c/s |   1.05x |
+|    64 |     8.00us |     512.3us |     124926 /c/s |   1.05x |
+|   128 |     8.00us |    1024.5us |     124943 /c/s |   1.05x |
+
+ALL SIRWOTS TURBO GATES PASSED!
+END avx2 exit=0
+BEGIN shani
+=== SirWOTS TURBO Verifier (Zero-Div u128/u64 + Zero-Pruned 20B SHA-256 + Bucketed Lockstep) ===
+Active backend: SHA-NI (2-way interleaved, IV_g)
+
+| Profile                    |  Auth | Iso p50 | Unrank |      Iso 1-core |    Batch 1-core |
+|----------------------------|-------|---------|--------|-----------------|-----------------|
+| SirWOTS 29/25/302 ExpSalt  | 498 B |  6.87us | 0.38us |     144597 /c/s |     149203 /c/s |
+| SirWOTS 29/28/277 ImpSalt  | 486 B |  6.35us | 0.38us |     156844 /c/s |     160838 /c/s |
+| SirWOTS 28/28/334 ExpSalt  | 486 B |  7.44us | 0.38us |     133965 /c/s |     136765 /c/s |
+| SirWOTS 30/28/245 ExpSalt  | 502 B |  5.69us | 0.34us |     174904 /c/s |     179542 /c/s |
+
+=== Batch-Size Sweep (SirWOTS 29/25/302 ExpSalt, 498 B, distinct randomized sigs, 1-core) ===
+| Batch |   us / sig |  us / batch |     1-core rate |  vs B=1 |
+|-------|------------|-------------|-----------------|---------|
+|     1 |     6.82us |       6.8us |     146630 /c/s |   1.00x |
+|     2 |     6.76us |      13.5us |     148021 /c/s |   1.01x |
+|     4 |     6.71us |      26.8us |     149047 /c/s |   1.02x |
+|     8 |     6.72us |      53.8us |     148814 /c/s |   1.01x |
+|    16 |     6.75us |     108.0us |     148151 /c/s |   1.01x |
+|    32 |     6.76us |     216.3us |     147970 /c/s |   1.01x |
+|    64 |     6.76us |     432.5us |     147984 /c/s |   1.01x |
+|   128 |     6.77us |     867.1us |     147624 /c/s |   1.01x |
+
+ALL SIRWOTS TURBO GATES PASSED!
+END shani exit=0
+BEGIN avx2
+=== SirWOTS TURBO Verifier (Zero-Div u128/u64 + Zero-Pruned 20B SHA-256 + Bucketed Lockstep) ===
+Active backend: AVX2 (8-way, IV_g)
+
+| Profile                    |  Auth | Iso p50 | Unrank |      Iso 1-core |    Batch 1-core |
+|----------------------------|-------|---------|--------|-----------------|-----------------|
+| SirWOTS 29/25/302 ExpSalt  | 498 B |  8.39us | 0.38us |     118697 /c/s |     125695 /c/s |
+| SirWOTS 29/28/277 ImpSalt  | 486 B |  7.70us | 0.38us |     129361 /c/s |     135533 /c/s |
+| SirWOTS 28/28/334 ExpSalt  | 486 B |  9.19us | 0.38us |     108406 /c/s |     114821 /c/s |
+| SirWOTS 30/28/245 ExpSalt  | 502 B |  6.90us | 0.34us |     144343 /c/s |     151904 /c/s |
+
+=== Batch-Size Sweep (SirWOTS 29/25/302 ExpSalt, 498 B, distinct randomized sigs, 1-core) ===
+| Batch |   us / sig |  us / batch |     1-core rate |  vs B=1 |
+|-------|------------|-------------|-----------------|---------|
+|     1 |     8.47us |       8.5us |     118098 /c/s |   1.00x |
+|     2 |     8.20us |      16.4us |     121929 /c/s |   1.03x |
+|     4 |     8.06us |      32.2us |     124075 /c/s |   1.05x |
+|     8 |     8.08us |      64.6us |     123792 /c/s |   1.05x |
+|    16 |     8.04us |     128.6us |     124451 /c/s |   1.05x |
+|    32 |     8.01us |     256.5us |     124768 /c/s |   1.06x |
+|    64 |     8.01us |     512.6us |     124842 /c/s |   1.06x |
+|   128 |     8.02us |    1026.3us |     124714 /c/s |   1.06x |
+
+ALL SIRWOTS TURBO GATES PASSED!
+END avx2 exit=0
+BEGIN avx512
+=== SirWOTS TURBO Verifier (Zero-Div u128/u64 + Zero-Pruned 20B SHA-256 + Bucketed Lockstep) ===
+Active backend: AVX-512 (16-way vpternlogd, IV_g)
+
+| Profile                    |  Auth | Iso p50 | Unrank |      Iso 1-core |    Batch 1-core |
+|----------------------------|-------|---------|--------|-----------------|-----------------|
+| SirWOTS 29/25/302 ExpSalt  | 498 B |  4.59us | 0.38us |     216686 /c/s |     274442 /c/s |
+| SirWOTS 29/28/277 ImpSalt  | 486 B |  4.77us | 0.38us |     208588 /c/s |     292593 /c/s |
+| SirWOTS 28/28/334 ExpSalt  | 486 B |  4.45us | 0.38us |     223273 /c/s |     253335 /c/s |
+| SirWOTS 30/28/245 ExpSalt  | 502 B |  4.43us | 0.34us |     223870 /c/s |     325204 /c/s |
+
+=== Batch-Size Sweep (SirWOTS 29/25/302 ExpSalt, 498 B, distinct randomized sigs, 1-core) ===
+| Batch |   us / sig |  us / batch |     1-core rate |  vs B=1 |
+|-------|------------|-------------|-----------------|---------|
+|     1 |     4.83us |       4.8us |     206977 /c/s |   1.00x |
+|     2 |     3.99us |       8.0us |     250328 /c/s |   1.21x |
+|     4 |     3.82us |      15.3us |     261446 /c/s |   1.26x |
+|     8 |     3.80us |      30.4us |     263044 /c/s |   1.27x |
+|    16 |     3.70us |      59.2us |     270437 /c/s |   1.31x |
+|    32 |     3.70us |     118.3us |     270491 /c/s |   1.31x |
+|    64 |     3.69us |     236.1us |     271116 /c/s |   1.31x |
+|   128 |     3.70us |     473.3us |     270461 /c/s |   1.31x |
+
+ALL SIRWOTS TURBO GATES PASSED!
+END avx512 exit=0
+BEGIN avx2
+=== SirWOTS TURBO Verifier (Zero-Div u128/u64 + Zero-Pruned 20B SHA-256 + Bucketed Lockstep) ===
+Active backend: AVX2 (8-way, IV_g)
+
+| Profile                    |  Auth | Iso p50 | Unrank |      Iso 1-core |    Batch 1-core |
+|----------------------------|-------|---------|--------|-----------------|-----------------|
+| SirWOTS 29/25/302 ExpSalt  | 498 B |  8.43us | 0.38us |     118126 /c/s |     125384 /c/s |
+| SirWOTS 29/28/277 ImpSalt  | 486 B |  7.68us | 0.38us |     129560 /c/s |     135609 /c/s |
+| SirWOTS 28/28/334 ExpSalt  | 486 B |  9.19us | 0.38us |     108401 /c/s |     114645 /c/s |
+| SirWOTS 30/28/245 ExpSalt  | 502 B |  6.89us | 0.34us |     144427 /c/s |     151731 /c/s |
+
+=== Batch-Size Sweep (SirWOTS 29/25/302 ExpSalt, 498 B, distinct randomized sigs, 1-core) ===
+| Batch |   us / sig |  us / batch |     1-core rate |  vs B=1 |
+|-------|------------|-------------|-----------------|---------|
+|     1 |     8.47us |       8.5us |     118073 /c/s |   1.00x |
+|     2 |     8.22us |      16.4us |     121700 /c/s |   1.03x |
+|     4 |     8.07us |      32.3us |     123882 /c/s |   1.05x |
+|     8 |     8.06us |      64.5us |     124064 /c/s |   1.05x |
+|    16 |     8.05us |     128.7us |     124279 /c/s |   1.05x |
+|    32 |     8.03us |     256.9us |     124543 /c/s |   1.05x |
+|    64 |     8.02us |     513.5us |     124635 /c/s |   1.06x |
+|   128 |     8.03us |    1027.6us |     124557 /c/s |   1.05x |
+
+ALL SIRWOTS TURBO GATES PASSED!
+END avx2 exit=0
+BEGIN avx512
+=== SirWOTS TURBO Verifier (Zero-Div u128/u64 + Zero-Pruned 20B SHA-256 + Bucketed Lockstep) ===
+Active backend: AVX-512 (16-way vpternlogd, IV_g)
+
+| Profile                    |  Auth | Iso p50 | Unrank |      Iso 1-core |    Batch 1-core |
+|----------------------------|-------|---------|--------|-----------------|-----------------|
+| SirWOTS 29/25/302 ExpSalt  | 498 B |  4.59us | 0.38us |     216290 /c/s |     274089 /c/s |
+| SirWOTS 29/28/277 ImpSalt  | 486 B |  4.77us | 0.37us |     208316 /c/s |     292982 /c/s |
+| SirWOTS 28/28/334 ExpSalt  | 486 B |  4.46us | 0.38us |     223026 /c/s |     253178 /c/s |
+| SirWOTS 30/28/245 ExpSalt  | 502 B |  4.44us | 0.34us |     224005 /c/s |     324914 /c/s |
+
+=== Batch-Size Sweep (SirWOTS 29/25/302 ExpSalt, 498 B, distinct randomized sigs, 1-core) ===
+| Batch |   us / sig |  us / batch |     1-core rate |  vs B=1 |
+|-------|------------|-------------|-----------------|---------|
+|     1 |     4.82us |       4.8us |     207378 /c/s |   1.00x |
+|     2 |     3.99us |       8.0us |     250506 /c/s |   1.21x |
+|     4 |     3.83us |      15.3us |     261133 /c/s |   1.26x |
+|     8 |     3.80us |      30.4us |     262868 /c/s |   1.27x |
+|    16 |     3.70us |      59.2us |     270076 /c/s |   1.30x |
+|    32 |     3.70us |     118.3us |     270602 /c/s |   1.30x |
+|    64 |     3.69us |     236.4us |     270751 /c/s |   1.31x |
+|   128 |     3.71us |     474.3us |     269848 /c/s |   1.30x |
+
+ALL SIRWOTS TURBO GATES PASSED!
+END avx512 exit=0
+BEGIN shani
+=== SirWOTS TURBO Verifier (Zero-Div u128/u64 + Zero-Pruned 20B SHA-256 + Bucketed Lockstep) ===
+Active backend: SHA-NI (2-way interleaved, IV_g)
+
+| Profile                    |  Auth | Iso p50 | Unrank |      Iso 1-core |    Batch 1-core |
+|----------------------------|-------|---------|--------|-----------------|-----------------|
+| SirWOTS 29/25/302 ExpSalt  | 498 B |  6.90us | 0.37us |     144125 /c/s |     148803 /c/s |
+| SirWOTS 29/28/277 ImpSalt  | 486 B |  6.35us | 0.36us |     156750 /c/s |     160682 /c/s |
+| SirWOTS 28/28/334 ExpSalt  | 486 B |  7.45us | 0.38us |     133821 /c/s |     136441 /c/s |
+| SirWOTS 30/28/245 ExpSalt  | 502 B |  5.69us | 0.34us |     174794 /c/s |     179399 /c/s |
+
+=== Batch-Size Sweep (SirWOTS 29/25/302 ExpSalt, 498 B, distinct randomized sigs, 1-core) ===
+| Batch |   us / sig |  us / batch |     1-core rate |  vs B=1 |
+|-------|------------|-------------|-----------------|---------|
+|     1 |     6.82us |       6.8us |     146539 /c/s |   1.00x |
+|     2 |     6.76us |      13.5us |     147910 /c/s |   1.01x |
+|     4 |     6.72us |      26.9us |     148894 /c/s |   1.02x |
+|     8 |     6.71us |      53.7us |     148931 /c/s |   1.02x |
+|    16 |     6.76us |     108.1us |     147980 /c/s |   1.01x |
+|    32 |     6.76us |     216.4us |     147862 /c/s |   1.01x |
+|    64 |     6.77us |     433.0us |     147819 /c/s |   1.01x |
+|   128 |     6.78us |     868.4us |     147396 /c/s |   1.01x |
+
+ALL SIRWOTS TURBO GATES PASSED!
+END shani exit=0

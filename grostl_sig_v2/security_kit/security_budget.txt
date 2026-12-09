@@ -1,0 +1,42 @@
+wallets=2^30 external queries per primitive=2^48
+  rank: 2.794232984394e-18
+  predecessor: 1.972152263067e-31
+  second_preimage: 2.938349013903e-26
+  account: 2.938735877056e-39
+  secret_slice_amplitude: 5.421052221458e-20
+  combined_draft: 2.794233013959e-18
+wallets=2^30 external queries per primitive=2^56
+  rank: 1.819735512971e-15
+  predecessor: 1.292469707114e-26
+  second_preimage: 1.988141526882e-23
+  account: 1.925929944387e-34
+  secret_slice_amplitude: 1.387778822140e-17
+  combined_draft: 1.819735534049e-15
+wallets=2^30 external queries per primitive=2^64
+  rank: 1.164164320510e-10
+  predecessor: 8.470329472543e-22
+  second_preimage: 1.301042636063e-18
+  account: 1.262177448354e-29
+  secret_slice_amplitude: 3.552713679214e-15
+  combined_draft: 1.164164334296e-10
+wallets=2^32 external queries per primitive=2^48
+  rank: 1.280854845511e-17
+  predecessor: 1.972152263067e-31
+  second_preimage: 4.655920053363e-25
+  account: 1.175494350822e-38
+  secret_slice_amplitude: 1.084235259710e-19
+  combined_draft: 1.280854892148e-17
+wallets=2^32 external queries per primitive=2^56
+  rank: 1.949998514255e-15
+  predecessor: 1.292469707114e-26
+  second_preimage: 2.031762378402e-23
+  account: 7.703719777549e-34
+  secret_slice_amplitude: 2.775557892435e-17
+  combined_draft: 1.949998537037e-15
+wallets=2^32 external queries per primitive=2^64
+  rank: 1.164197627360e-10
+  predecessor: 8.470329472543e-22
+  second_preimage: 1.301043072272e-18
+  account: 5.048709793414e-29
+  secret_slice_amplitude: 7.105427360910e-15
+  combined_draft: 1.164197641912e-10

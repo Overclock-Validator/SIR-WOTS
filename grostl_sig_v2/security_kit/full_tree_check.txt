@@ -1,0 +1,11 @@
+32768 genuine leaves; all 32767 wallet parents checked in streaming tree order; no synthetic siblings.
+root=f20fb275005ac15e0793f972b82d081b304b14ba24f1ffa3c6
+account=5650f2b972ebda4f05a68c77f0fec0ebbc8cf3fc709638c227add10e50d80057
+leaf=0 verified bytes=1811 private=193
+leaf=1 verified bytes=1811 private=193
+leaf=63 verified bytes=1811 private=193
+leaf=64 verified bytes=1811 private=193
+leaf=16383 verified bytes=1811 private=193
+leaf=16384 verified bytes=1811 private=193
+leaf=32766 verified bytes=1811 private=193
+leaf=32767 verified bytes=1811 private=193

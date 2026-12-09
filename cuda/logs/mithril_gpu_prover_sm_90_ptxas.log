@@ -1,0 +1,116 @@
+ptxas info    : 264 bytes gmem
+ptxas info    : Compiling entry function '_Z21k_merkle_reduce_levelPKhPhj' for 'sm_90'
+ptxas info    : Function properties for _Z21k_merkle_reduce_levelPKhPhj
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 0 barriers
+ptxas info    : Compile time = 80.868 ms
+ptxas info    : Compiling entry function '_Z26k_stage2_hash_coset_leavesPKhS0_S0_S0_S0_S0_S0_S0_S0_S0_S0_S0_Phj' for 'sm_90'
+ptxas info    : Function properties for _Z26k_stage2_hash_coset_leavesPKhS0_S0_S0_S0_S0_S0_S0_S0_S0_S0_S0_Phj
+    768 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 47 registers, used 0 barriers, 768 bytes cumulative stack size
+ptxas info    : Compile time = 312.156 ms
+ptxas info    : Compiling entry function '_Z23k_stage2_rs32_ntt_levelPhS_S_S_PKjjjjt' for 'sm_90'
+ptxas info    : Function properties for _Z23k_stage2_rs32_ntt_levelPhS_S_S_PKjjjjt
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 39 registers, used 0 barriers
+ptxas info    : Compile time = 106.903 ms
+ptxas info    : Compiling entry function '_Z19k_stage2_pack_blimbPKhS0_PhS1_S1_S1_j' for 'sm_90'
+ptxas info    : Function properties for _Z19k_stage2_pack_blimbPKhS0_PhS1_S1_S1_j
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 36 registers, used 0 barriers
+ptxas info    : Compile time = 23.617 ms
+ptxas info    : Compiling entry function '_Z19k_stage1_grostl_mmoPKhPmS1_S1_PhS2_j' for 'sm_90'
+ptxas info    : Function properties for _Z19k_stage1_grostl_mmoPKhPmS1_S1_PhS2_j
+    1568 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 156 registers, used 1 barriers, 1568 bytes cumulative stack size, 8192 bytes smem
+ptxas info    : Compile time = 463.677 ms
+ptxas info    : Compiling entry function '_Z20k_merkle_reduce_4lvlPKhPhj' for 'sm_90'
+ptxas info    : Function properties for _Z20k_merkle_reduce_4lvlPKhPhj
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 63 registers, used 1 barriers, 4096 bytes smem
+ptxas info    : Compile time = 239.038 ms
+ptxas info    : Compiling entry function '_Z23k_stage5_f0_ntt6_sharedP7bf256_tPK7bf128_tjjj' for 'sm_90'
+ptxas info    : Function properties for _Z23k_stage5_f0_ntt6_sharedP7bf256_tPK7bf128_tjjj
+    8 bytes stack frame, 4 bytes spill stores, 4 bytes spill loads
+ptxas info    : Used 128 registers, used 1 barriers, 8 bytes cumulative stack size, 2048 bytes smem
+ptxas info    : Compile time = 76.745 ms
+ptxas info    : Function properties for _Z19bf128_mul_karatsuba7bf128_tS_
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Compiling entry function '_Z27k_stage2_ntt6_strided_fusedPKhS0_S0_S0_PhS1_S1_S1_PKjjjjt' for 'sm_90'
+ptxas info    : Function properties for _Z27k_stage2_ntt6_strided_fusedPKhS0_S0_S0_PhS1_S1_S1_PKjjjjt
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 55 registers, used 1 barriers, 8192 bytes smem
+ptxas info    : Compile time = 110.348 ms
+ptxas info    : Compiling entry function '_Z24k_stage5_fri_fold3_hash8PK7bf256_tPK7bf128_tS4_S4_S_S_S_S2_PhPS_j' for 'sm_90'
+ptxas info    : Function properties for _Z24k_stage5_fri_fold3_hash8PK7bf256_tPK7bf128_tS4_S4_S_S_S_S2_PhPS_j
+    40 bytes stack frame, 48 bytes spill stores, 48 bytes spill loads
+ptxas info    : Used 128 registers, used 0 barriers, 40 bytes cumulative stack size
+ptxas info    : Compile time = 408.925 ms
+ptxas info    : Function properties for _Z18bf256_mul_noinline7bf256_tS_7bf128_t
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Function properties for _Z19bf128_mul_karatsuba7bf128_tS_
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Compiling entry function '_Z21k_stage3a_proj_lowregPKhS0_PK7bf256_tPS1_S4_j' for 'sm_90'
+ptxas info    : Function properties for _Z21k_stage3a_proj_lowregPKhS0_PK7bf256_tPS1_S4_j
+    8 bytes stack frame, 8 bytes spill stores, 8 bytes spill loads
+ptxas info    : Used 128 registers, used 1 barriers, 8 bytes cumulative stack size, 512 bytes smem
+ptxas info    : Compile time = 311.504 ms
+ptxas info    : Function properties for _Z19bf128_mul_karatsuba7bf128_tS_
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Compiling entry function '_Z24k_stage4_sumcheck_lowregPK7bf256_tS1_PS_S2_S2_S2_S_7bf128_tji' for 'sm_90'
+ptxas info    : Function properties for _Z24k_stage4_sumcheck_lowregPK7bf256_tS1_PS_S2_S2_S2_S_7bf128_tji
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 128 registers, used 1 barriers, 512 bytes smem
+ptxas info    : Compile time = 241.168 ms
+ptxas info    : Function properties for _Z18bf256_mul_noinline7bf256_tS_7bf128_t
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Function properties for _Z19bf128_mul_karatsuba7bf128_tS_
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Compiling entry function '_Z27k_stage2_ntt6_hash768_fusedPKhS0_S0_S0_S0_S0_S0_S0_S0_S0_S0_S0_PKjjjtPh' for 'sm_90'
+ptxas info    : Function properties for _Z27k_stage2_ntt6_hash768_fusedPKhS0_S0_S0_S0_S0_S0_S0_S0_S0_S0_S0_PKjjjtPh
+    864 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 116 registers, used 1 barriers, 864 bytes cumulative stack size, 24576 bytes smem
+ptxas info    : Compile time = 297.186 ms
+ptxas info    : Compiling entry function '_Z25k_stage1_grostl_mmo_warp8PKhPhS1_S1_j' for 'sm_90'
+ptxas info    : Function properties for _Z25k_stage1_grostl_mmo_warp8PKhPhS1_S1_j
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 61 registers, used 1 barriers, 256 bytes smem
+ptxas info    : Compile time = 419.683 ms
+ptxas info    : Compiling entry function '_Z18k_stage5_pow_grindPKhjmPjPm' for 'sm_90'
+ptxas info    : Function properties for _Z18k_stage5_pow_grindPKhjmPjPm
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 32 registers, used 0 barriers
+ptxas info    : Compile time = 72.163 ms
+ptxas info    : Compiling entry function '_Z24k_stage5_fri_hash_leavesPK7bf256_tPhij' for 'sm_90'
+ptxas info    : Function properties for _Z24k_stage5_fri_hash_leavesPK7bf256_tPhij
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 0 barriers
+ptxas info    : Compile time = 97.839 ms
+ptxas info    : Compiling entry function '_Z23k_stage5_fri_fold_roundPK7bf256_tPS_PK7bf128_tS_S3_j' for 'sm_90'
+ptxas info    : Function properties for _Z23k_stage5_fri_fold_roundPK7bf256_tPS_PK7bf128_tS_S3_j
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 80 registers, used 0 barriers
+ptxas info    : Compile time = 117.171 ms
+ptxas info    : Function properties for _Z19bf128_mul_karatsuba7bf128_tS_
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Compiling entry function '_Z21k_stage5_f0_ntt_levelP7bf256_tPK7bf128_tjjj' for 'sm_90'
+ptxas info    : Function properties for _Z21k_stage5_f0_ntt_levelP7bf256_tPK7bf128_tjjj
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 64 registers, used 0 barriers
+ptxas info    : Compile time = 82.174 ms
+ptxas info    : Function properties for _Z19bf128_mul_karatsuba7bf128_tS_
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Compiling entry function '_Z23k_stage4_sumcheck_roundPK7bf256_tS1_PS_S2_S2_S2_S_7bf128_tji' for 'sm_90'
+ptxas info    : Function properties for _Z23k_stage4_sumcheck_roundPK7bf256_tS1_PS_S2_S2_S2_S_7bf128_tji
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 140 registers, used 1 barriers, 8192 bytes smem
+ptxas info    : Compile time = 127.875 ms
+ptxas info    : Function properties for _Z19bf128_mul_karatsuba7bf128_tS_
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Compiling entry function '_Z23k_stage3a_proj_residualPKhS0_S0_PK7bf256_tPS1_S4_7bf128_tj' for 'sm_90'
+ptxas info    : Function properties for _Z23k_stage3a_proj_residualPKhS0_S0_PK7bf256_tPS1_S4_7bf128_tj
+    1280 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 222 registers, used 1 barriers, 1280 bytes cumulative stack size, 8192 bytes smem
+ptxas info    : Compile time = 1594.487 ms
+ptxas info    : Function properties for _Z19bf128_mul_karatsuba7bf128_tS_
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads

@@ -1,0 +1,42 @@
+===================================================================================
+Mithril Compact Post-Quantum Wallet Signature — Grøstl-P512 Prototype & Review
+===================================================================================
+
+[CODEC CROSS-CHECK] A2: ok=1 sum=84 (exp 84) active=25 (exp 25) | A3: ok=1 sum=125 (exp 125) active=35 (exp 35)
+
+[A2-144b-1811B | ModeB:DM-EM-1perm]
+  Wire=1811 B | Perms/sig=152 (chain=84, ep=53, wallet=15) | Wires=221 | PubGrøstl=304 + 3 Keccak
+  Correctness: 62-distinct-leaf=PASS | 2-signer=PASS | 2KB-tx=PASS | auth-graph=PASS | adversarial=10/10 REJECTED
+  CPU Latency (1 core, 64-leaf subtree): keygen=29.54 ms/leaf | sign=26.712 ms | native_verify=2.194 ms
+  262K Batch: 1724 sigs/batch (0 padding waste) | H100 modeled: 21.7K sigs/s (@79.6ms) -> 69.0K sigs/s (@25ms)
+
+[A3-164b-1811B | ModeB:DM-EM-1perm]
+  Wire=1811 B | Perms/sig=193 (chain=125, ep=53, wallet=15) | Wires=262 | PubGrøstl=386 + 3 Keccak
+  Correctness: 62-distinct-leaf=PASS | 2-signer=PASS | 2KB-tx=PASS | auth-graph=PASS | adversarial=10/10 REJECTED
+  CPU Latency (1 core, 64-leaf subtree): keygen=29.70 ms/leaf | sign=29.148 ms | native_verify=3.145 ms
+  262K Batch: 1358 sigs/batch (0 padding waste) | H100 modeled: 17.1K sigs/s (@79.6ms) -> 54.3K sigs/s (@25ms)
+
+[A3W-164b-1986B | ModeB:DM-EM-1perm]
+  Wire=1986 B | Perms/sig=169 (chain=94, ep=60, wallet=15) | Wires=245 | PubGrøstl=338 + 3 Keccak
+  Correctness: 62-distinct-leaf=PASS | 2-signer=PASS | 2KB-tx=PASS | auth-graph=PASS | adversarial=10/10 REJECTED
+  CPU Latency (1 core, 64-leaf subtree): keygen=59.75 ms/leaf | sign=58.521 ms | native_verify=3.253 ms
+  262K Batch: 1551 sigs/batch (0 padding waste) | H100 modeled: 19.5K sigs/s (@79.6ms) -> 62.0K sigs/s (@25ms)
+
+[A2-144b-1811B | ModeC:SpongeF-256cap]
+  Wire=1811 B | Perms/sig=220 (chain=84, ep=106, wallet=30) | Wires=221 | PubGrøstl=152 + 3 Keccak
+  Correctness: 62-distinct-leaf=PASS | 2-signer=PASS | 2KB-tx=PASS | auth-graph=PASS | adversarial=10/10 REJECTED
+  CPU Latency (1 core, 64-leaf subtree): keygen=18.90 ms/leaf | sign=18.089 ms | native_verify=1.874 ms
+  262K Batch: 1191 sigs/batch (0 padding waste) | H100 modeled: 15.0K sigs/s (@79.6ms) -> 47.6K sigs/s (@25ms)
+
+[A3-164b-1811B | ModeC:SpongeF-256cap]
+  Wire=1811 B | Perms/sig=261 (chain=125, ep=106, wallet=30) | Wires=262 | PubGrøstl=193 + 3 Keccak
+  Correctness: 62-distinct-leaf=PASS | 2-signer=PASS | 2KB-tx=PASS | auth-graph=PASS | adversarial=10/10 REJECTED
+  CPU Latency (1 core, 64-leaf subtree): keygen=17.97 ms/leaf | sign=17.152 ms | native_verify=2.768 ms
+  262K Batch: 1004 sigs/batch (0 padding waste) | H100 modeled: 12.6K sigs/s (@79.6ms) -> 40.2K sigs/s (@25ms)
+
+[A3W-164b-1986B | ModeC:SpongeF-256cap]
+  Wire=1986 B | Perms/sig=244 (chain=94, ep=120, wallet=30) | Wires=245 | PubGrøstl=169 + 3 Keccak
+  Correctness: 62-distinct-leaf=PASS | 2-signer=PASS | 2KB-tx=PASS | auth-graph=PASS | adversarial=10/10 REJECTED
+  CPU Latency (1 core, 64-leaf subtree): keygen=43.77 ms/leaf | sign=41.293 ms | native_verify=2.737 ms
+  262K Batch: 1074 sigs/batch (0 padding waste) | H100 modeled: 13.5K sigs/s (@79.6ms) -> 43.0K sigs/s (@25ms)
+

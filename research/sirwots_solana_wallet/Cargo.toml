@@ -1,0 +1,15 @@
+[package]
+name = "sirwots-solana-wallet"
+version = "0.1.0"
+edition = "2021"
+description = "SirWOTS (29/25/302, 498 B) zero-syscall hash-only post-quantum PDA smart wallet for Solana"
+
+[features]
+default = ["std"]
+std = []
+solana-sbf = []
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
