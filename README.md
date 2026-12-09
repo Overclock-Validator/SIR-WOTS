@@ -8,6 +8,8 @@ Stateless post-quantum signatures pose a tradeoff on Solana. A hash-based SLH-DS
 
 ## Why SIR-WOTS?
 
+SIR-WOTS draws its key rotation model from **Commonware**. Research on hash-based signatures for **Ethereum validators** informs a separate design choice: how to balance signature size against the number of hashes needed to verify a payment. [Commonware’s account proposal](https://github.com/commonwarexyz/monorepo/issues/6022) · [Ethereum multisignature research](https://eprint.iacr.org/2025/055) · [Signature size and verification cost](https://eprint.iacr.org/2025/889)
+
 When you sign a payment, you also authenticate the commitment to the next one-time key. The wallet already knows which key to verify against, so each payment can omit a Merkle proof. The wallet tracks each independent sequence of keys, called a **signing lane**, in **24 bytes** of account state: a 16-byte current key root and an 8-byte generation counter. When the wallet accepts the payment, it installs the next root and advances the counter atomically. Your address stays the same.
 
 Each key can sign only once, even if the payment never lands. The file-backed signer saves the authorization before returning it so a retry can submit the same bytes. A wallet can hold **up to 16 signing lanes** for independently prepared payments and multi-device signing. One shared **32-byte recovery root** supports up to **256 cold recoveries**, with one proof per recovery. The four-lane recovery instruction takes **836 bytes** and can fit in a single Solana transaction. [Signing journal](research/sirwots_solana_wallet/src/signer.rs) · [Recovery and transaction sizes](#transaction-size)
