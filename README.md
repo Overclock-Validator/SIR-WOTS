@@ -120,7 +120,11 @@ The 1,232-byte limit for legacy and v0 transactions applies to the whole seriali
 
 A relayer can pay the network fee and submit a wallet authorization. In this design, validators verify the ordinary outer transaction, and the wallet program uses the existing SHA-256 syscall to authenticate the inner action. The wallet owns the rotating key state, so validators need no new key registry in the base signature verifier.
 
-Solana’s Programmatic Signer uses a similar off-chain approval, relayer and executor flow. Its documentation describes that flow as an alternative to durable nonces and links the proposed nonce removal in SIMD-0723. SIR-WOTS currently provides its own feature-gated SBF entrypoint, account serializer and CPI dispatcher. Host tests exercise the processor with a mock dispatcher. End-to-end SBF execution and Programmatic Signer interoperability still need testing. Before deployment, the signed action also needs to bind the complete CPI account list and privileges alongside the program and instruction data. [Programmatic Signer](https://www.solana-program.com/docs/programmatic-signer) · [Instruction processor](research/sirwots_solana_wallet/src/solana_program.rs)
+Solana’s Programmatic Signer uses a similar off-chain approval, relayer and executor flow. Its documentation describes that flow as an alternative to durable nonces and links the proposed nonce removal in SIMD-0723. SIR-WOTS currently provides its own feature-gated SBF entrypoint, account serializer and CPI dispatcher. Host tests exercise the processor with a mock dispatcher. End-to-end SBF execution and Programmatic Signer interoperability still need testing. [Programmatic Signer](https://www.solana-program.com/docs/programmatic-signer) · [Instruction processor](research/sirwots_solana_wallet/src/solana_program.rs)
+
+**What the wallet authorizes.** For `AuthorizeAndExecute`, the signer and wallet program hash the same fields in order: the four ASCII bytes `MCA2`, the declared amount (8 bytes, big-endian), target program ID (32 bytes), account count (1 byte), ordered account records, and the target instruction data. Each record contains the 32-byte public key, one writable byte and one signer byte (0 or 1 each). Duplicate positions count. The dispatcher constructs the target instruction from the same account list used for verification. The maximum is 16 target accounts. [Instruction processor](research/sirwots_solana_wallet/src/solana_program.rs)
+
+Clients must use `compute_cpi_action_hash` with the intended target accounts before signing. The 498-byte authorization format is unchanged. Pending execute authorizations produced with the earlier digest can retire their lane after expiry using the original action hash. Signing a replacement payment requires a fresh one-time key. [Integration tests](research/sirwots_solana_wallet/tests/integration_test.rs)
 
 ### Compute cost
 
@@ -133,7 +137,7 @@ Hot verification hashes one challenge, one context, 302 chain steps and one endp
 
 ### Reproducing the wallet tests
 
-On an Apple Silicon host, Rust 1.93.1 passed the no-default-features check with the SBF feature enabled and all six release integration tests. The vector export reproduced the checked-in header byte for byte. To rerun from the repository root:
+On an Apple Silicon host, Rust 1.93.1 passed the no-default-features check with the SBF feature enabled and all six release integration tests. The execute test covers changed account keys, order, count and privileges, repeated account positions, and expiry renewal of an older authorization. The vector export reproduced the checked-in header byte for byte. The SBF compiler (platform-tools v1.42) emitted a binary and reported an oversized stack frame in the in-memory signer journal on both the previous and current versions. Runtime validation remains open. To rerun from the repository root:
 
 ```sh
 cd research/sirwots_solana_wallet

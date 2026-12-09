@@ -48,7 +48,8 @@ pub struct SirWotsWalletAccount {
 
 /// Action intent bound inside the SirWOTS-128 v1 challenge digest.
 /// Note: `action_hash` is the canonical 32-byte digest signed by SirWOTS v1.
-/// Use `WalletAction::bind_cpi` to commit `amount_lamports` inside `action_hash`.
+/// For `AuthorizeAndExecute`, derive this digest with
+/// [`crate::solana_program::compute_cpi_action_hash`] using the ordered target accounts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WalletAction {
     pub expiry_slot: u64,
@@ -57,7 +58,8 @@ pub struct WalletAction {
 }
 
 impl WalletAction {
-    /// Commit `amount_lamports` and `cpi_hash` unambiguously into `action_hash`.
+    /// Generic action wrapper for a caller-defined CPI digest. The wallet program
+    /// uses its own versioned action hash for the execute instruction.
     pub fn bind_cpi(expiry_slot: u64, amount_lamports: u64, cpi_hash: [u8; 32]) -> Self {
         let mut buf = [0u8; 44];
         buf[0..4].copy_from_slice(&DOMAIN_ACTION);

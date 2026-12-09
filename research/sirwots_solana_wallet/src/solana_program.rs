@@ -26,7 +26,7 @@
 use crate::recovery::{XmssSirWotsRecoveryVerifier, XMSS_RECOVERY_PROOF_LEN};
 use crate::sha256::sol_sha256_slices;
 use crate::wallet::{
-    SirWotsLane, SirWotsWalletAccount, WalletAction, WalletError, DOMAIN_ACTION, MAX_LANES,
+    SirWotsLane, SirWotsWalletAccount, WalletAction, WalletError, MAX_LANES,
     WALLET_MAGIC,
 };
 use crate::wire::SIRWOTS_AUTH_LEN;
@@ -158,29 +158,53 @@ pub fn unpack_wallet_account(src: &[u8]) -> Result<(SirWotsWalletAccount, u8), u
     ))
 }
 
+pub const MAX_CPI_ACCOUNTS: usize = 16;
+
+/// One target instruction account, in the order in which the target will receive it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CpiAccountMeta {
+    pub pubkey: [u8; 32],
+    pub is_writable: bool,
+    pub is_signer: bool,
+}
+
 /// Abstract CPI executor (dispatches to `sol_invoke_signed_c` on Solana sBPF, or mock in host tests).
 pub trait CpiDispatcher {
     fn invoke_signed_cpi(
         &mut self,
         target_program_id: &[u8; 32],
+        accounts: &[CpiAccountMeta],
         cpi_data: &[u8],
         wallet_pda: &[u8; 32],
         pda_bump: u8,
     ) -> Result<(), u64>;
 }
 
-/// Compute canonical `action_hash` binding `amount_lamports`, `cpi_program_id`, and `cpi_data`.
+/// Hash the exact CPI instruction and declared amount. Each ordered account
+/// contributes 32 key bytes followed by writable and signer bytes (0 or 1).
 pub fn compute_cpi_action_hash(
     amount_lamports: u64,
     cpi_program_id: &[u8; 32],
+    accounts: &[CpiAccountMeta],
     cpi_data: &[u8],
-) -> [u8; 32] {
-    let cpi_hash = sol_sha256_slices(&[cpi_program_id, cpi_data]);
-    let mut buf = [0u8; 44];
-    buf[0..4].copy_from_slice(&DOMAIN_ACTION);
-    buf[4..12].copy_from_slice(&amount_lamports.to_be_bytes());
-    buf[12..44].copy_from_slice(&cpi_hash);
-    sol_sha256_slices(&[&buf])
+) -> Result<[u8; 32], u64> {
+    if accounts.len() > MAX_CPI_ACCOUNTS {
+        return Err(ERR_INVALID_ACCOUNT);
+    }
+    let mut encoded = [0u8; 34 * MAX_CPI_ACCOUNTS];
+    for (record, account) in encoded.chunks_exact_mut(34).zip(accounts) {
+        record[..32].copy_from_slice(&account.pubkey);
+        record[32] = u8::from(account.is_writable);
+        record[33] = u8::from(account.is_signer);
+    }
+    Ok(sol_sha256_slices(&[
+        b"MCA2",
+        &amount_lamports.to_be_bytes(),
+        cpi_program_id,
+        &[accounts.len() as u8],
+        &encoded[..34 * accounts.len()],
+        cpi_data,
+    ]))
 }
 
 /// Core Solana instruction processor (shared identically by sBPF `entrypoint` and host tests!).
@@ -189,6 +213,7 @@ pub fn process_instruction<C: CpiDispatcher>(
     wallet_account_data: &mut [u8],
     current_slot: u64,
     instruction_data: &[u8],
+    cpi_accounts: &[CpiAccountMeta],
     cpi: &mut C,
 ) -> Result<(), u64> {
     if instruction_data.is_empty() {
@@ -276,7 +301,7 @@ pub fn process_instruction<C: CpiDispatcher>(
             cpi_prog.copy_from_slice(&instruction_data[515..547]);
             let cpi_data = &instruction_data[547..];
 
-            let action_hash = compute_cpi_action_hash(amount_lamports, &cpi_prog, cpi_data);
+            let action_hash = compute_cpi_action_hash(amount_lamports, &cpi_prog, cpi_accounts, cpi_data)?;
             let action = WalletAction {
                 expiry_slot,
                 amount_lamports,
@@ -287,7 +312,7 @@ pub fn process_instruction<C: CpiDispatcher>(
                 .map_err(|e| e.to_solana_code())?;
             // Persist rotated lane state BEFORE CPI (checks-effects-interactions)
             pack_wallet_account(&wallet, bump, wallet_account_data)?;
-            cpi.invoke_signed_cpi(&cpi_prog, cpi_data, wallet_pda_key, bump)?;
+            cpi.invoke_signed_cpi(&cpi_prog, cpi_accounts, cpi_data, wallet_pda_key, bump)?;
             Ok(())
         }
         IX_RENEW_EXPIRED_LANE => {
@@ -376,6 +401,7 @@ mod sbf_entrypoint {
     const MAX_PERMITTED_DATA_INCREASE: usize = 10 * 1024;
     const BPF_ALIGN_OF_U128: usize = 8;
 
+    #[derive(Clone, Copy)]
     #[repr(C)]
     struct SolAccountMeta {
         pubkey: *const u8,
@@ -392,6 +418,7 @@ mod sbf_entrypoint {
         data_len: u64,
     }
 
+    #[derive(Clone, Copy)]
     #[repr(C)]
     struct SolAccountInfo {
         key: *const u8,
@@ -438,9 +465,7 @@ mod sbf_entrypoint {
     }
 
     struct SbfCpiDispatcher {
-        metas: [SolAccountMeta; 16],
-        infos: [SolAccountInfo; 16],
-        n_cpi_accounts: usize,
+        infos: [SolAccountInfo; MAX_CPI_ACCOUNTS + 1],
         authority_seed: [u8; 32],
     }
 
@@ -448,6 +473,7 @@ mod sbf_entrypoint {
         fn invoke_signed_cpi(
             &mut self,
             target_program_id: &[u8; 32],
+            accounts: &[CpiAccountMeta],
             cpi_data: &[u8],
             _wallet_pda: &[u8; 32],
             pda_bump: u8,
@@ -471,18 +497,28 @@ mod sbf_entrypoint {
                 addr: seeds.as_ptr(),
                 len: seeds.len() as u64,
             };
+            let mut metas = [SolAccountMeta {
+                pubkey: core::ptr::null(),
+                is_writable: false,
+                is_signer: false,
+            }; MAX_CPI_ACCOUNTS];
+            for (meta, signed) in metas.iter_mut().zip(accounts) {
+                meta.pubkey = signed.pubkey.as_ptr();
+                meta.is_writable = signed.is_writable;
+                meta.is_signer = signed.is_signer;
+            }
             let ix = SolInstruction {
                 program_id: target_program_id.as_ptr(),
-                accounts: self.metas.as_ptr(),
-                account_len: self.n_cpi_accounts as u64,
+                accounts: metas.as_ptr(),
+                account_len: accounts.len() as u64,
                 data: cpi_data.as_ptr(),
                 data_len: cpi_data.len() as u64,
             };
             let rc = unsafe {
                 sol_invoke_signed_c(
                     &ix as *const SolInstruction as *const u8,
-                    self.infos.as_ptr() as *const u8,
-                    self.n_cpi_accounts as u64,
+                    self.infos[1..].as_ptr() as *const u8,
+                    accounts.len() as u64,
                     &signer_seeds as *const SolSignerSeeds as *const u8,
                     1,
                 )
@@ -505,7 +541,7 @@ mod sbf_entrypoint {
         let mut off: usize = 0;
         let num_accounts = *(input.add(off) as *const u64) as usize;
         off += 8;
-        if num_accounts == 0 {
+        if num_accounts == 0 || num_accounts > MAX_CPI_ACCOUNTS + 1 {
             return ERR_INVALID_ACCOUNT;
         }
 
@@ -516,9 +552,7 @@ mod sbf_entrypoint {
         let mut wallet_data_len: usize = 0;
 
         let mut cpi = SbfCpiDispatcher {
-            metas: core::mem::zeroed(),
             infos: core::mem::zeroed(),
-            n_cpi_accounts: 0,
             authority_seed: [0u8; 32],
         };
 
@@ -526,6 +560,11 @@ mod sbf_entrypoint {
             let dup_info = *input.add(off);
             off += 1;
             if dup_info != 0xFF {
+                let previous = usize::from(dup_info);
+                if previous >= idx {
+                    return ERR_INVALID_ACCOUNT;
+                }
+                cpi.infos[idx] = cpi.infos[previous];
                 off += 7;
                 continue;
             }
@@ -553,26 +592,18 @@ mod sbf_entrypoint {
                 wallet_writable = is_writable;
                 wallet_data_ptr = data_ptr;
                 wallet_data_len = data_len;
-            } else if cpi.n_cpi_accounts < 16 {
-                let c = cpi.n_cpi_accounts;
-                cpi.metas[c] = SolAccountMeta {
-                    pubkey: key_ptr,
-                    is_writable,
-                    is_signer,
-                };
-                cpi.infos[c] = SolAccountInfo {
-                    key: key_ptr,
-                    lamports: lamports_ptr,
-                    data_len: data_len as u64,
-                    data: data_ptr,
-                    owner: owner_ptr,
-                    rent_epoch,
-                    is_signer,
-                    is_writable,
-                    executable,
-                };
-                cpi.n_cpi_accounts += 1;
             }
+            cpi.infos[idx] = SolAccountInfo {
+                key: key_ptr,
+                lamports: lamports_ptr,
+                data_len: data_len as u64,
+                data: data_ptr,
+                owner: owner_ptr,
+                rent_epoch,
+                is_signer,
+                is_writable,
+                executable,
+            };
         }
 
         let ix_len = *(input.add(off) as *const u64) as usize;
@@ -596,7 +627,18 @@ mod sbf_entrypoint {
         };
         sol_get_clock_sysvar(&mut clock as *mut ClockSysvar as *mut u8);
 
-        match process_instruction(&wallet_key, wallet_slice, clock.slot, ix_data, &mut cpi) {
+        // The first account holds the wallet state. Preserve every following
+        // position, including duplicates, in the target program's account list.
+        let mut accounts = [CpiAccountMeta::default(); MAX_CPI_ACCOUNTS];
+        let accounts = &mut accounts[..num_accounts - 1];
+        for (meta, info) in accounts.iter_mut().zip(&cpi.infos[1..num_accounts]) {
+            *meta = CpiAccountMeta {
+                pubkey: *(info.key as *const [u8; 32]),
+                is_writable: info.is_writable,
+                is_signer: info.is_signer,
+            };
+        }
+        match process_instruction(&wallet_key, wallet_slice, clock.slot, ix_data, accounts, &mut cpi) {
             Ok(()) => 0,
             Err(code) => code,
         }
