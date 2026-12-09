@@ -1,12 +1,16 @@
 # SIR-WOTS
 
-**Sequentially Independent, Renewable Winternitz One-Time Signatures** is a hash-based research prototype for post-quantum Solana smart wallets. The wallet program is designed to verify authorizations with Solana’s existing SHA-256 syscall (`sol_sha256`). The rotating keys live in the wallet account, so the design requires no change to how validators verify outer transaction signatures.
+**Sequentially Independent, Renewable Winternitz One-Time Signatures** is a hash-only (SHA-256) research prototype for post-quantum Solana smart wallets, with no lattice assumptions and no signing-time grinding.
+
+Stateless post-quantum signatures pose a tradeoff on Solana. A hash-based SLH-DSA-128s signature takes **7,856 bytes**, exceeding the **1,232-byte** limit for an entire legacy or v0 transaction. Falcon-512 uses lattice cryptography and has a **666-byte** padded signature and an **897-byte** public key. [SLH-DSA parameters](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.205.pdf) · [Solana transaction format](https://solana.com/developers/docs/core/transactions/transaction-structure) · [Falcon parameters](https://falcon-sign.info/)
+
+**SIR-WOTS uses mutable on-chain account state** to fit a SHA-256 authorization into **498 bytes**. On one Zen 5 core, the native verifier processed **252K authorizations/s** individually and **299K/s** in batches of 128 (about **4.0 µs** and **3.3 µs** per authorization, respectively). On Solana, the wallet program uses the existing `sol_sha256` syscall for hashing. Validators can keep base-layer transaction signature verification stateless because the wallet manages its own keys. [Zen 5 benchmark](#ryzen-7-9700x-benchmark) · [Solana architecture](#solana)
 
 ## Why SIR-WOTS?
 
-When you sign a payment, you also authorize the key for the next payment. The wallet records that change when it accepts the payment. Your address stays the same, and each payment can carry a compact signature because the wallet already knows which key to verify it against.
+When you sign a payment, you also authenticate the commitment to the next one-time key. The wallet already knows which key to verify against, so each payment can omit a Merkle proof. The wallet tracks each independent sequence of keys, called a **signing lane**, in **24 bytes** of account state: a 16-byte current key root and an 8-byte generation counter. When the wallet accepts the payment, it installs the next root and advances the counter atomically. Your address stays the same.
 
-Each key can sign only once, even if the payment never lands. The signer saves the authorization before returning it so a retry can submit the same bytes. A wallet can track several independent sequences of one-time keys. Each sequence is called a **signing lane**. [Signing journal](research/sirwots_solana_wallet/src/signer.rs)
+Each key can sign only once, even if the payment never lands. The file-backed signer saves the authorization before returning it so a retry can submit the same bytes. A wallet can hold **up to 16 signing lanes** for independently prepared payments and multi-device signing. One shared **32-byte recovery root** supports up to **256 cold recoveries**, with one proof per recovery. The four-lane recovery instruction takes **836 bytes** and can fit in a single Solana transaction. [Signing journal](research/sirwots_solana_wallet/src/signer.rs) · [Recovery and transaction sizes](#transaction-size)
 
 ## At a glance
 
