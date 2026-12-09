@@ -2,9 +2,9 @@
 
 **Sequentially Independent, Renewable Winternitz One-Time Signatures** is a hash-only (SHA-256) research prototype for post-quantum Solana smart wallets, with no lattice assumptions and no signing-time grinding. With every accepted payment, the signing key rotates and your **wallet address stays the same**.
 
-Stateless post-quantum signatures pose a tradeoff on Solana. A hash-based SLH-DSA-128s signature takes **7,856 bytes**, exceeding the **1,232-byte** limit for an entire legacy or v0 transaction. Falcon-512 uses lattice cryptography and has a **666-byte** padded signature and an **897-byte** public key. [SLH-DSA parameters](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.205.pdf) · [Solana transaction format](https://solana.com/developers/docs/core/transactions/transaction-structure) · [Falcon parameters](https://falcon-sign.info/)
+Anza’s post-quantum migration plan gives users a choice of signature schemes. SIR-WOTS explores a complementary option for everyday smart-wallet payments. Its **498-byte** authorization uses only SHA-256 and is **25% smaller** than a padded Falcon-512 signature (666 bytes). A stateless hash-based SLH-DSA-128s signature takes 7,856 bytes, exceeding both Solana’s 1,232-byte legacy/v0 limit and the 4,096-byte v1 format limit. [Anza’s migration plan](https://anza.xyz/blog/solanas-post-quantum-path-in-the-ai-era) · [Solana versioned transactions](https://solana.com/developers/docs/core/transactions/versioned-transactions) · [SLH-DSA parameters](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.205.pdf) · [Solana transaction format](https://solana.com/developers/docs/core/transactions/transaction-structure) · [Falcon parameters](https://falcon-sign.info/)
 
-**SIR-WOTS uses mutable on-chain account state** to fit a SHA-256 authorization into **498 bytes**. On one Zen 5 core, the native C++ verifier processed **252K authorizations/s** individually and **299K/s** in batches of 128 (about **4.0 µs** and **3.3 µs** per authorization, respectively). On Solana today, Ed25519 authorizes the relayer’s fee payment. Spending from the wallet requires a separate SIR-WOTS authorization. [Zen 5 benchmark](#ryzen-7-9700x-benchmark) · [Solana architecture](#solana)
+SIR-WOTS uses mutable account state to keep each payment compact. On one Zen 5 core, the native C++ verifier processed **252K authorizations/s** individually and **299K/s** in batches of 128 (about **4.0 µs** and **3.3 µs** per authorization, respectively). On Solana today, Ed25519 authorizes the relayer’s fee payment. Spending from the wallet requires a separate SIR-WOTS authorization. [Zen 5 benchmark](#ryzen-7-9700x-benchmark) · [Solana architecture](#solana)
 
 ## Why SIR-WOTS?
 
@@ -12,7 +12,7 @@ SIR-WOTS draws its key rotation model from **Commonware**. Research on hash-base
 
 When you sign a payment, you also authenticate the commitment to the next one-time key. The wallet already knows which key to verify against, so each payment can omit a Merkle proof. The wallet tracks each independent sequence of keys, called a **signing lane**, in **24 bytes** of account state: a 16-byte current key root and an 8-byte generation counter. When the wallet accepts the payment, it installs the next root and advances the counter atomically. Your address stays the same.
 
-Each key can sign only once, even if the payment never lands. The file-backed signer saves the authorization before returning it so a retry can submit the same bytes. A wallet can hold **up to 16 signing lanes** for independently prepared payments and multi-device signing. One shared **32-byte recovery root** supports up to **256 cold recoveries**, with one proof per recovery. The four-lane recovery instruction takes **836 bytes** and can fit in a single Solana transaction. [Signing journal](research/sirwots_solana_wallet/src/signer.rs) · [Recovery and transaction sizes](#transaction-size)
+**The tradeoff is signer state.** Falcon-512 and ML-DSA-44 can sign repeatedly with the same key. A SIR-WOTS key can sign once, even if the payment never lands. The signer saves each authorization in a durable journal before releasing it. After a crash, an intact journal lets the wallet retry the same bytes or renew the lane after expiry. If the journal is lost and key use is uncertain, the cold recovery key can install fresh lane roots. A wallet can hold **up to 16 signing lanes** for independently prepared payments and multi-device signing. One shared **32-byte recovery root** supports up to **256 cold recoveries**, with one proof per recovery. The four-lane recovery instruction takes **836 bytes** and can fit in a single Solana transaction. [Signing journal](research/sirwots_solana_wallet/src/signer.rs) · [Recovery and transaction sizes](#transaction-size)
 
 ## At a glance
 
@@ -50,9 +50,16 @@ For a wallet developer, there are two costs to count: what each payment carries 
 | --- | ---: | --- |
 | SIR-WOTS-128 | **498** | 16-byte current commitment and 8-byte counter per signing lane. The shared wallet header also holds a 32-byte recovery root. |
 | Falcon-512 | **666** in the padded encoding | 897-byte public key for the lattice-based signature. [Falcon parameters](https://falcon-sign.info/) · [Signature encodings](https://falcon-sign.info/impl/falcon.h.html) |
+| ML-DSA-44 | **2,420** | 1,312-byte public key for the stateless lattice-based signature. [FIPS 204, Table 2](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.204.pdf) |
 | SLH-DSA-SHA2-128s | **7,856** | 32-byte public key for the stateless hash-based signature. [FIPS 205, Table 2](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.205.pdf) |
 
-These sizes exclude the surrounding transaction. The native timings below come from the SIR-WOTS verifier. Jump Crypto publishes a separate AVX-512 Falcon verifier and benchmark harness for readers interested in that implementation. [Falcon benchmark](https://github.com/JumpCrypto/falcon)
+ML-DSA-44 and SLH-DSA-128s signatures occupy **4.9×** and **15.8×** the bytes of a SIR-WOTS authorization, respectively. These sizes exclude the surrounding transaction.
+
+**Active key storage.** A full Falcon-512 or ML-DSA-44 public key occupies about **37×** or **55×** the bytes of one SIR-WOTS lane. At 10 million single-lane wallets, the lane records alone total **240 MB**. Storing that many raw Falcon or ML-DSA public keys would take **8.97 GB** or **13.12 GB**. These figures count only key material in decimal units. Each SIR-WOTS wallet also has a 96-byte header, and a registry can store commitments instead of full keys. Validator RAM and cache use depend on the implementation.
+
+**Hardware wallets.** Producing the 29 chain openings takes exactly **423 SHA-256 steps** (29 × 25 − 302). The signer also derives keys and hashes the signing transcript. It uses integer operations and SHA-256 throughout, with no floating-point Gaussian sampler. The 498-byte authorization fits in one binary QR code for air-gapped transport. Device memory use and side-channel resistance still need hardware testing. [Rust signer](research/sirwots_solana_wallet/src/signer.rs) · [SHA-256 specification](https://csrc.nist.gov/pubs/fips/180-4/upd1/final) · [QR capacity by version](https://www.qrcode.com/en/about/version.html)
+
+**Zero-knowledge verification.** A circuit for this profile can reuse one SHA-256 compression gadget for all **302 chain steps**. It must also constrain the challenge, decoder and final root comparison. A comparison with Falcon or SLH-DSA would need constraint counts and prover timings in the same proof system.
 
 ### What the security analysis establishes
 
@@ -68,7 +75,7 @@ The native C++ and Go (Plan 9 assembly) AVX-512 verifiers benchmark the signatur
 
 ### Ryzen 7 9700X benchmark
 
-On December 9, 2026, the C++ AVX-512 verifier reached **251,785 verifications/core/s** for individual authorizations (3.97 µs each). At a batch size of 128, it reached **299,189 verifications/core/s** (3.34 µs per signature).
+On December 9, 2026, the C++ AVX-512 verifier reached **251,785 verifications/core/s** for individual authorizations (3.97 µs each). At batch sizes 16 through 128 it reached **289K–299K verifications/core/s** (3.46–3.34 µs per signature). Jump Crypto reports about **3.6 µs** for Falcon-512 verification on Zen 5, between our individual and batched times. The two projects used separate benchmark harnesses. [Falcon verification paper](https://eprint.iacr.org/2026/1539) · [Falcon benchmark](https://github.com/JumpCrypto/falcon)
 
 | Batch size | Verifications/core/s | µs/signature | Throughput range across runs, verifications/core/s |
 |---:|---:|---:|---:|
@@ -119,7 +126,7 @@ taskset -c 0 go test -bench=. -benchmem -benchtime=1s -run='^$' ./...
 
 ## Solana
 
-The single-device CLI can create a wallet, receive and send test SOL, and resume or renew a pending payment. [Try the wallet on devnet or a local validator](research/sirwots_solana_wallet/cli/README.md)
+The Rust wallet has executed test payments on an unmodified local validator using the existing `sol_sha256` syscall. It requires no new syscall or validator upgrade. The single-device CLI can create a wallet, receive and send test SOL, and resume or renew a pending payment. [Try the wallet on devnet or a local validator](research/sirwots_solana_wallet/cli/README.md)
 
 ### Signing on multiple devices
 
@@ -136,7 +143,7 @@ The bank loads the wallet’s signing state from an ordinary program-owned Solan
 
 **Signer storage matters.** The file-backed journal caches the signed bytes so a restart can retry the same intent. It syncs a temporary file and renames it into place before releasing the signature. Independent signing processes still need coordination to keep two writers from using the same one-time key. [Signer and journal](research/sirwots_solana_wallet/src/signer.rs) · [Wallet instructions](research/sirwots_solana_wallet/src/solana_program.rs) · [Solana transaction semantics](https://solana.com/developers/docs/core/transactions)
 
-**Cold recovery has its own one-time keys.** One 32-byte root commits to a height-eight Merkle tree with **256 recovery keys**. The wallet’s recovery epoch selects the leaf. A proof contains a 16-byte leaf commitment, a 498-byte recovery authorization and eight 32-byte sibling hashes, for **770 bytes**. The cold signer must keep track of leaves it has used, including when a signed recovery never lands. The host test completed three consecutive recoveries and rejected a modified Merkle path and a prior epoch’s proof. [Recovery design](research/sirwots_solana_wallet/src/recovery.rs) · [Lifecycle test](research/sirwots_solana_wallet/tests/integration_test.rs)
+**Cold recovery has its own one-time keys.** The wallet instruction uses height-eight XMSS-SIR-WOTS. One 32-byte root commits to **256 recovery keys**. Using FIPS 205 SLH-DSA-128s for stateless recovery would require a verifier integration and a way to deliver its 7,856-byte signature. The wallet’s recovery epoch selects the leaf. A proof contains a 16-byte leaf commitment, a 498-byte recovery authorization and eight 32-byte sibling hashes, for **770 bytes**. The cold signer must keep track of leaves it has used, including when a signed recovery never lands. The host test completed three consecutive recoveries and rejected a modified Merkle path and a prior epoch’s proof. [Recovery design](research/sirwots_solana_wallet/src/recovery.rs) · [Lifecycle test](research/sirwots_solana_wallet/tests/integration_test.rs)
 
 ### Transaction size
 
@@ -145,6 +152,8 @@ The bank loads the wallet’s signing state from an ordinary program-owned Solan
 | Authorize and execute | 547 bytes plus the target program’s instruction data |
 | Renew an expired lane | 547 bytes |
 | Recover a four-lane wallet | 836 bytes, including the 770-byte proof and four replacement roots |
+
+For a three-approval multisig, three SIR-WOTS authorizations occupy **1,494 bytes**, leaving **2,602 bytes** of a v1 transaction for accounts, instructions and outer signatures. Three padded Falcon signatures occupy **1,998 bytes** if the wallet already knows the public keys, or **4,689 bytes** if all three full keys travel with them. This is a payload budget for a possible multisig integration. [Solana v1 format](https://solana.com/developers/docs/core/transactions/versioned-transactions)
 
 The 1,232-byte limit for legacy and v0 transactions applies to the whole serialized transaction. A relayer also needs room for signatures, account addresses, a blockhash and instruction framing. The host test checks the four-lane recovery instruction length. Full transaction size depends on the accounts and instructions the relayer includes. [Instruction formats and tests](research/sirwots_solana_wallet/tests/integration_test.rs) · [Solana transaction structure](https://solana.com/developers/docs/core/transactions/transaction-structure)
 
