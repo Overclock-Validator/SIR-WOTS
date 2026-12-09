@@ -1,21 +1,21 @@
 # SirWOTS
 
-SirWOTS is a hash-based research prototype for post-quantum Solana smart wallets. The wallet keeps the same address as its signing key changes. Each **498-byte authorization** approves one action and identifies the next key, all in less space than a padded Falcon-512 signature. [Falcon signature sizes](https://falcon-sign.info/impl/falcon.h.html)
+SirWOTS explores how a Solana wallet could use one-time signing keys to protect payments against future quantum computers. When you sign a payment, you also tell the wallet which key to accept next. Your wallet address stays the same.
 
-On one Ryzen 7 9700X core with AVX-512, the native verifier took **about 4 µs** to verify one authorization. [Benchmark](#ryzen-7-9700x-benchmark)
-
-Each one-time key can authorize one action, so the wallet must remember which key is current. For each independent sequence of actions, it stores **24 bytes** split between a 16-byte key commitment and an 8-byte counter. We call that sequence a **lane**. Using a key advances only its lane, so other lanes can sign independently. The security of the complete scheme remains an open research question.
+Each signed authorization takes **498 bytes**. In our benchmark, checking one took **about 4 microseconds** on a single Ryzen 7 9700X core. SirWOTS is a research prototype, and a security proof for the complete wallet design remains open. [Benchmark](#ryzen-7-9700x-benchmark)
 
 ## Design origins
 
-- **Rotating account keys.** The immediate source for the account design is Commonware’s proposal. Its “Accounts (user transactions)” section describes a stable account holding a current key hash and counter, with every signature authenticating the transaction and the next key hash. SirWOTS adopts that transition for each signing lane. Commonware also credits earlier rotation schemes, including Mochimo. [Commonware proposal, issue 6022](https://github.com/commonwarexyz/monorepo/issues/6022)
+- **Rotating account keys.** The immediate source for the account design is Commonware’s proposal. Its “Accounts (user transactions)” section describes a stable account holding a current key hash and counter, with every signature authenticating the transaction and the next key hash. SirWOTS uses the same idea to rotate one-time keys. Commonware also credits earlier rotation schemes, including Mochimo. [Commonware proposal, issue 6022](https://github.com/commonwarexyz/monorepo/issues/6022)
 - **Constant-sum Winternitz encoding.** Bos and Chaum described the constant-sum method in *Provably Unforgeable Signatures*. Zhang, Cui and Yu analyzed it in the Winternitz setting. SirWOTS uses this idea to encode a 128-bit digest directly as 29 chain distances whose sum is 302. [Bos and Chaum, CRYPTO 1992](https://chaum.com/wp-content/uploads/2022/01/Bos-Chaum-1993-Chapter-Provably-Unforgeable-Signatures.pdf) · [Zhang, Cui and Yu, CRYPTO 2023](https://eprint.iacr.org/2023/850)
 - **Ethereum research on verification work.** Drake, Khovratovich, Kudinov and Wagner studied how incomparable encodings select chain positions for Ethereum validator signatures. Khovratovich, Kudinov and Wagner subsequently analyzed the tradeoff between signature size and verification cost. This work provides context for our parameter choices. Ethereum’s leanSig implements a generalized XMSS construction. SirWOTS uses the account’s current root and a signed successor to rotate authority. [Ethereum multisignature paper](https://eprint.iacr.org/2025/055) · [At the Top of the Hypercube](https://eprint.iacr.org/2025/889) · [leanSig implementation](https://github.com/leanEthereum/leanSig)
-- **Failure and recovery.** An Ethereum Research account-abstraction prototype identifies a concrete wallet problem. A failed application call can leave an already-used signer current. SirWOTS models a different transition in which the same authorization can retire its lane after expiry. The proposed stateless fallback also follows the line of work on combining stateful signing with stateless recovery described by Kudinov and Nick and cited by Commonware. The Rust prototype currently has a recovery hook. [Ethereum Research discussion](https://ethresear.ch/t/achieving-quantum-safety-through-ephemeral-key-pairs-and-account-abstraction/24273) · [Kudinov and Nick](https://eprint.iacr.org/2025/2203)
+- **Failure and recovery.** An Ethereum Research account-abstraction prototype identifies a concrete wallet problem. A failed application call can leave an already-used signer current. SirWOTS models a different transition in which the wallet can accept the expired authorization to rotate the used key without executing the payment. The proposed stateless fallback also follows the line of work on combining stateful signing with stateless recovery described by Kudinov and Nick and cited by Commonware. The Rust prototype currently has a recovery hook. [Ethereum Research discussion](https://ethresear.ch/t/achieving-quantum-safety-through-ephemeral-key-pairs-and-account-abstraction/24273) · [Kudinov and Nick](https://eprint.iacr.org/2025/2203)
 
 This repository brings these ideas together in the 29/25/302 profile, its 498-byte record, the C++ verifier and benchmark, the Rust wallet prototype, and the Lean model. Security bounds in the cited papers apply to the constructions and assumptions stated there. The exact SirWOTS transcript and rotating-key protocol still require their own analysis.
 
 ## How the 498-byte profile works
+
+A wallet can track several sequences of one-time keys independently. Each sequence is called a **signing lane**. Approving an action advances only the selected lane. Each lane needs 24 bytes of wallet state for its 16-byte key commitment and 8-byte generation counter.
 
 | Field | Bytes | Purpose |
 | --- | ---: | --- |
@@ -25,7 +25,7 @@ This repository brings these ideas together in the 29/25/302 profile, its 498-by
 | 29 chain openings | 464 | Supply one 16-byte value per chain |
 | **Total** | **498** | |
 
-SirWOTS stands for Sequentially Independent, Renewable Winternitz One-Time Signatures. Each chain has 25 steps. The verifier maps a 128-bit challenge to 29 digits between 0 and 25 whose sum is 302. Each digit gives the number of steps remaining from the disclosed opening to its endpoint. The verifier hashes forward, commits to the ordered endpoints, and checks the entire 16-byte root against the current lane. The 16-byte root and 8-byte generation make up the 24-byte lane state.
+SirWOTS stands for Sequentially Independent, Renewable Winternitz One-Time Signatures. Each chain has 25 steps. The verifier maps a 128-bit challenge to 29 digits between 0 and 25 whose sum is 302. Each digit gives the number of steps remaining from the disclosed opening to its endpoint. The verifier hashes forward, commits to the ordered endpoints, and checks the entire 16-byte root against the current lane.
 
 The fixed sum has a useful consequence. Changing the digit vector requires increasing at least one digit and decreasing another. Advancing the disclosed values along their chains alone cannot yield the honest openings for a different vector.
 
