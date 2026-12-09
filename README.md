@@ -2,7 +2,7 @@
 
 SirWOTS explores how a Solana wallet could use one-time signing keys to protect payments against future quantum computers. When you sign a payment, you also tell the wallet which key to accept next. Your wallet address stays the same.
 
-Each signed authorization takes **498 bytes**. In our benchmark, checking one took **about 4 microseconds** on a single Ryzen 7 9700X core. SirWOTS is a research prototype, and a security proof for the complete wallet design remains open. [Benchmark](#ryzen-7-9700x-benchmark)
+Each signed authorization takes **498 bytes**. In our benchmark, verifying one took **about 4 microseconds** on a single Ryzen 7 9700X core. SirWOTS is a research prototype, and a security proof for the complete wallet design remains open. [Benchmark](#ryzen-7-9700x-benchmark)
 
 ## Design origins
 
