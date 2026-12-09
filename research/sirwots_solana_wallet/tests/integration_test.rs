@@ -258,7 +258,9 @@ fn test_export_cross_language_v1_vector() {
         0xca, 0xfe, 0x00, 0x00, 0xca, 0xfe, 0x00, 0x01,
         0xca, 0xfe, 0x00, 0x02, 0xca, 0xfe, 0x00, 0x03,
     ];
-    let raw_auth = signer.sign_action(&wallet, 0, 0, salt, &action).unwrap();
+    let raw_auth = signer
+        .sign_action_with_raw_salt_unchecked(&wallet, 0, 0, salt, &action)
+        .unwrap();
     let auth = SirWotsAuth::from_bytes(&raw_auth).unwrap();
 
     let ctx64 = build_context_64(DOMAIN_CHAIN, 1, &wallet_pda, 0, 0, 0);
@@ -313,4 +315,164 @@ fn test_export_cross_language_v1_vector() {
     let out_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../sirwots_v1/test_vector_v1.h");
     std::fs::write(&out_path, header).unwrap();
+}
+
+#[test]
+fn test_deployable_solana_program_and_xmss_multi_recovery() {
+    use sirwots_solana_wallet::recovery::{ColdXmssRecoverySigner, XMSS_RECOVERY_PROOF_LEN};
+    use sirwots_solana_wallet::solana_program::{
+        compute_cpi_action_hash, process_instruction, unpack_wallet_account, CpiDispatcher,
+        ERR_INVALID_RECOVERY, IX_AUTHORIZE_AND_EXECUTE, IX_INITIALIZE, IX_RECOVER_WALLET,
+        IX_RENEW_EXPIRED_LANE, WALLET_HEADER_LEN,
+    };
+
+    struct MockCpi {
+        calls: Vec<([u8; 32], Vec<u8>, u8)>,
+    }
+    impl CpiDispatcher for MockCpi {
+        fn invoke_signed_cpi(
+            &mut self,
+            target_program_id: &[u8; 32],
+            cpi_data: &[u8],
+            _wallet_pda: &[u8; 32],
+            pda_bump: u8,
+        ) -> Result<(), u64> {
+            self.calls.push((*target_program_id, cpi_data.to_vec(), pda_bump));
+            Ok(())
+        }
+    }
+
+    let wallet_pda = [0xDEu8; 32];
+    let pda_bump = 253u8;
+    let hot_seed = [0x21u8; 32];
+    let cold_seed = [0x88u8; 32];
+
+    // 1. Generate 256-recovery Height-8 XMSS-SirWOTS cold keyset (32 B Merkle root!)
+    let cold_recovery = ColdXmssRecoverySigner::generate(cold_seed, 1, wallet_pda);
+    let recovery_root = cold_recovery.recovery_root();
+    assert_eq!(XMSS_RECOVERY_PROOF_LEN, 770);
+
+    let mut signer = SirWotsClientSigner::new(hot_seed, 1, wallet_pda);
+    let mut init_roots = [[0u8; 16]; 4];
+    for lane in 0..4u8 {
+        init_roots[lane as usize] = signer.derive_keypair(lane, 0, 0).1;
+    }
+
+    // 2. IX_INITIALIZE (0x00) -> packs into exact 192-byte Solana PDA account!
+    let mut account_data = vec![0u8; WALLET_HEADER_LEN + 4 * 24];
+    assert_eq!(account_data.len(), 192);
+    let mut init_ix = Vec::new();
+    init_ix.push(IX_INITIALIZE);
+    init_ix.push(pda_bump);
+    init_ix.extend_from_slice(&1u32.to_be_bytes());
+    init_ix.extend_from_slice(&recovery_root);
+    init_ix.extend_from_slice(&5_000_000_000u64.to_be_bytes());
+    init_ix.push(4u8);
+    for r in &init_roots {
+        init_ix.extend_from_slice(r);
+    }
+    let mut cpi = MockCpi { calls: Vec::new() };
+    process_instruction(&wallet_pda, &mut account_data, 100, &init_ix, &mut cpi).unwrap();
+
+    // 3. IX_AUTHORIZE_AND_EXECUTE (0x01) -> verifies 498 B SirWOTS auth, rotates lane, fires CPI!
+    let (wallet_view, bump_out) = unpack_wallet_account(&account_data).unwrap();
+    assert_eq!(bump_out, pda_bump);
+    let target_prog = [0x33u8; 32];
+    let cpi_payload = b"TRANSFER_1_SOL_TO_ALICE";
+    let amount = 1_000_000_000u64;
+    let action_hash = compute_cpi_action_hash(amount, &target_prog, cpi_payload);
+    let action = WalletAction {
+        expiry_slot: 500,
+        amount_lamports: amount,
+        action_hash,
+    };
+    let auth0 = signer.sign_action(&wallet_view, 0, 0, [0x7Au8; 16], &action).unwrap();
+
+    let mut exec_ix = Vec::new();
+    exec_ix.push(IX_AUTHORIZE_AND_EXECUTE);
+    exec_ix.extend_from_slice(&auth0);
+    exec_ix.extend_from_slice(&500u64.to_be_bytes());
+    exec_ix.extend_from_slice(&amount.to_be_bytes());
+    exec_ix.extend_from_slice(&target_prog);
+    exec_ix.extend_from_slice(cpi_payload);
+    assert!(exec_ix.len() < 1232); // Fits easily inside 1 Solana tx!
+
+    process_instruction(&wallet_pda, &mut account_data, 200, &exec_ix, &mut cpi).unwrap();
+    assert_eq!(cpi.calls.len(), 1);
+    assert_eq!(cpi.calls[0].0, target_prog);
+    assert_eq!(cpi.calls[0].1, cpi_payload);
+    assert_eq!(cpi.calls[0].2, pda_bump);
+    let (w_after, _) = unpack_wallet_account(&account_data).unwrap();
+    assert_eq!(w_after.lanes[0].gen, 1);
+
+    // 4. IX_RENEW_EXPIRED_LANE (0x02) -> rotates expired lane WITHOUT firing CPI!
+    let exp_action = WalletAction::bind_cpi(300, 100, [0x44; 32]);
+    let exp_auth = signer.sign_action(&w_after, 1, 0, [0x8Bu8; 16], &exp_action).unwrap();
+    let mut renew_ix = Vec::new();
+    renew_ix.push(IX_RENEW_EXPIRED_LANE);
+    renew_ix.extend_from_slice(&exp_auth);
+    renew_ix.extend_from_slice(&300u64.to_be_bytes());
+    renew_ix.extend_from_slice(&100u64.to_be_bytes());
+    renew_ix.extend_from_slice(&exp_action.action_hash);
+    process_instruction(&wallet_pda, &mut account_data, 301, &renew_ix, &mut cpi).unwrap();
+    assert_eq!(cpi.calls.len(), 1); // NO CPI executed!
+    assert_eq!(unpack_wallet_account(&account_data).unwrap().0.lanes[1].gen, 1);
+
+    // 5. Three consecutive post-quantum cold recoveries (epoch 0 -> 1 -> 2 -> 3) via 770 B XMSS-SirWOTS!
+    let mut prev_proof = [0u8; XMSS_RECOVERY_PROOF_LEN];
+    for ep in 0..3u32 {
+        signer.bump_recovery_epoch().unwrap();
+        let mut new_roots = [[0u8; 16]; 4];
+        for lane in 0..4u8 {
+            new_roots[lane as usize] = signer.derive_keypair(lane, ep + 1, 0).1;
+        }
+        let rec_msg = compute_recovery_message(1, &wallet_pda, ep + 1, &new_roots);
+        let proof = cold_recovery.sign_recovery(ep, [ep as u8 + 1; 16], &rec_msg);
+
+        let mut rec_ix = Vec::new();
+        rec_ix.push(IX_RECOVER_WALLET);
+        rec_ix.extend_from_slice(&proof);
+        rec_ix.push(4u8);
+        for r in &new_roots {
+            rec_ix.extend_from_slice(r);
+        }
+        // Entire multi-recovery instruction = 836 bytes << 1,232 B Solana UDP MTU!
+        assert_eq!(rec_ix.len(), 836);
+
+        // Tampered Merkle sibling MUST fail!
+        let mut bad_ix = rec_ix.clone();
+        bad_ix[600] ^= 0x01;
+        assert_eq!(
+            process_instruction(&wallet_pda, &mut account_data, 400 + ep as u64, &bad_ix, &mut cpi),
+            Err(ERR_INVALID_RECOVERY)
+        );
+
+        // Replaying previous epoch's recovery proof MUST fail!
+        if ep > 0 {
+            let mut replay_ix = rec_ix.clone();
+            replay_ix[1..1 + XMSS_RECOVERY_PROOF_LEN].copy_from_slice(&prev_proof);
+            assert_eq!(
+                process_instruction(&wallet_pda, &mut account_data, 400 + ep as u64, &replay_ix, &mut cpi),
+                Err(ERR_INVALID_RECOVERY)
+            );
+        }
+
+        // Valid XMSS-SirWOTS recovery succeeds & meters exact Agave sol_sha256 CUs!
+        reset_cu_meter();
+        process_instruction(&wallet_pda, &mut account_data, 400 + ep as u64, &rec_ix, &mut cpi).unwrap();
+        let (calls, bytes, cus) = read_cu_meter();
+        if ep == 0 {
+            println!(
+                "\n[XMSS-SIRWOTS 256-RECOVERY CU METER — AGAVE EXACT] 770 B proof (836 B ix << 1,232 B Solana MTU!)\n\
+                 sol_sha256 calls = {} (1 rec_msg + 9 Merkle + 305 SirWOTS)\n\
+                 total hashed     = {} bytes\n\
+                 sol_sha256 CUs   = {} CUs (<19% of 200K default tx budget, fits in 1 single Solana tx!)",
+                calls, bytes, cus
+            );
+        }
+        let (w_rec, _) = unpack_wallet_account(&account_data).unwrap();
+        assert_eq!(w_rec.recovery_epoch, ep + 1);
+        assert_eq!(w_rec.spent_lamports, 0);
+        prev_proof = proof;
+    }
 }

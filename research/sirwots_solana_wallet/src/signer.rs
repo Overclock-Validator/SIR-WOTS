@@ -274,16 +274,62 @@ impl<J: SigningJournal> SirWotsClientSigner<J> {
         (sk, pk_root)
     }
 
-    /// Sign an action on `lane_id` at generation `gen`, producing an exact 498-byte SirWOTS-128 v1 auth.
-    ///
-    /// Safety checks performed BEFORE reserving the journal:
-    ///   - Wallet identity (`network_id`, `wallet_pda`), `recovery_epoch`, `lane_id`, `gen`, and
-    ///     derived `pk_root` must match `wallet_view` (prevents stranding a lane on caller error).
-    ///   - If `(epoch, lane_id, gen)` was already signed for the EXACT same `(action_hash, expiry_slot)`,
-    ///     returns the cached 498 B auth safely (idempotent retry).
-    ///   - Any attempt to sign a different action at `gen <= last` is rejected.
-    ///   - Commits the new record atomically to `self.journal` BEFORE returning the signature.
+    /// Derive an unpredictable 128-bit challenge randomizer inside the trusted signing boundary
+    /// (FIPS 205 §9.2 hedged PRF pattern: `SHA256("MTS1" || master_seed || opt_rand || ctx64 || pk_cur || pk_next || expiry || action_hash)[0..16]`).
+    /// Even if `opt_rand` is zero or caller-influenced, `master_seed` keeps the final salt secret
+    /// and unpredictable until the complete payload is fixed.
+    pub fn derive_hedged_salt(
+        &self,
+        lane_id: u8,
+        gen: u64,
+        pk_cur: &[u8; 16],
+        pk_next: &[u8; 16],
+        action: &WalletAction,
+        opt_rand: &[u8; 16],
+    ) -> [u8; 16] {
+        let ctx64 = build_context_64(
+            DOMAIN_CHAIN,
+            self.network_id,
+            &self.wallet_pda,
+            lane_id as u32,
+            self.recovery_epoch,
+            gen,
+        );
+        let h = sha256_slices_ref(&[
+            b"MTS1",
+            &self.master_seed,
+            opt_rand,
+            &ctx64,
+            pk_cur,
+            pk_next,
+            &action.expiry_slot.to_be_bytes(),
+            &action.action_hash,
+        ]);
+        let mut salt = [0u8; 16];
+        salt.copy_from_slice(&h[0..16]);
+        salt
+    }
+
+    /// Production signing entrypoint: derives the 128-bit challenge randomizer internally via
+    /// `derive_hedged_salt` (FIPS 205 hedged PRF pattern) so callers cannot weaken randomization.
+    /// Pass fresh OS/HSM entropy in `opt_rand` (or `[0u8; 16]` for deterministic hedged mode).
     pub fn sign_action(
+        &mut self,
+        wallet_view: &SirWotsWalletAccount,
+        lane_id: u8,
+        gen: u64,
+        opt_rand: [u8; 16],
+        action: &WalletAction,
+    ) -> Result<[u8; SIRWOTS_AUTH_LEN], &'static str> {
+        let (_sk_cur, pk_cur) = self.derive_keypair(lane_id, self.recovery_epoch, gen);
+        let (_sk_next, pk_next) = self.derive_keypair(lane_id, self.recovery_epoch, gen + 1);
+        let salt = self.derive_hedged_salt(lane_id, gen, &pk_cur, &pk_next, action, &opt_rand);
+        self.sign_action_with_raw_salt_unchecked(wallet_view, lane_id, gen, salt, action)
+    }
+
+    /// Low-level / test-vector signing helper taking an explicit caller-supplied 16-byte `salt`.
+    /// WARNING: Production callers MUST use `sign_action` so the trusted signer owns the randomizer.
+    pub fn sign_action_with_raw_salt_unchecked(
         &mut self,
         wallet_view: &SirWotsWalletAccount,
         lane_id: u8,

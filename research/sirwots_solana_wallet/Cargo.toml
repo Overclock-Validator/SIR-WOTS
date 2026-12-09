@@ -2,14 +2,21 @@
 name = "sirwots-solana-wallet"
 version = "0.1.0"
 edition = "2021"
-description = "SirWOTS (29/25/302, 498 B) zero-syscall hash-only post-quantum PDA smart wallet for Solana"
+description = "SirWOTS-128 v1 (29/25/302, 498 B) deployable zero-syscall hash-only PQ PDA smart wallet for Solana"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
 
 [features]
 default = ["std"]
 std = []
 solana-sbf = []
 
+[profile.dev]
+panic = "abort"
+
 [profile.release]
 opt-level = "z"
 lto = true
 codegen-units = 1
+panic = "abort"
