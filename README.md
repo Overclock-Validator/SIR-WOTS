@@ -1,6 +1,6 @@
 # SIR-WOTS
 
-**Sequentially Independent, Renewable Winternitz One-Time Signatures** is a hash-based research prototype for post-quantum Solana smart wallets.
+**Sequentially Independent, Renewable Winternitz One-Time Signatures** is a hash-based research prototype for post-quantum Solana smart wallets. The wallet program is designed to verify authorizations with Solana’s existing SHA-256 syscall (`sol_sha256`). The rotating keys live in the wallet account, so the design requires no change to how validators verify outer transaction signatures.
 
 ## Why SIR-WOTS?
 
@@ -13,7 +13,7 @@ Each key can sign only once, even if the payment never lands. The signer saves t
 | Property | Current SIR-WOTS profile |
 | --- | --- |
 | Authorization size | **498 bytes**, including the commitment to the next key |
-| Native verification time | **About 4 microseconds** for one authorization on one Ryzen 7 9700X core with AVX-512. [Benchmark](#ryzen-7-9700x-benchmark) |
+| Native verification | **About 4 microseconds** for one authorization (251,785 verifications/core/s). Batches of 16 reached 289,042/core/s and batches of 128 reached 299,189/core/s on one Ryzen 7 9700X core with AVX-512. [Benchmark](#ryzen-7-9700x-benchmark) |
 | Wallet state | **24 bytes per signing lane** for the current key commitment and generation counter |
 | Cryptography | SHA-256 Winternitz chains. Each of the 29 chains has 25 steps, and verification performs exactly 302 chain steps in total. |
 | Security status | Lean proofs cover properties of the encoding and key rotation. A proof for the complete scheme remains open. [Security analysis](#what-the-security-analysis-establishes) |
@@ -56,7 +56,7 @@ A proposed classical random-oracle bound for forging a new payload after one sig
 
 ## Current implementation and wire format
 
-Rust and C++ implement the frozen SirWOTS-128 v1 wire format. Each chain step hashes the full 32-byte context ID, a two-byte chain index, a two-byte step index, and a 16-byte node. The 52-byte input fits in one padded SHA-256 block. A four-chain grouped decoder maps the 128-bit digest of the 152-byte challenge to chain distances. The shared vector covers the 498-byte authorization, expected root, challenge digest, and all 29 chain positions. The C++ test verifies the Rust signature with both scalar and AVX-512 paths and rejects a modified opening. [Wire specification](research/sirwots_v1/SPEC_V1.md) · [Signed vector](research/sirwots_v1/test_vector_v1.h)
+Rust and C++ implement the frozen SIR-WOTS-128 v1 wire format. Each chain step hashes the full 32-byte context ID, a two-byte chain index, a two-byte step index, and a 16-byte node. The 52-byte input fits in one padded SHA-256 block. A four-chain grouped decoder maps the 128-bit digest of the 152-byte challenge to chain distances. The shared vector covers the 498-byte authorization, expected root, challenge digest, and all 29 chain positions. The C++ test verifies the Rust signature with both scalar and AVX-512 paths and rejects a modified opening. [Wire specification](research/sirwots_v1/SPEC_V1.md) · [Signed vector](research/sirwots_v1/test_vector_v1.h)
 
 ### Ryzen 7 9700X benchmark
 
@@ -72,6 +72,8 @@ On December 9, 2026, the AVX-512 verifier reached **251,785 verifications/core/s
 | 32 | 296,551 | 3.37 | 296,136–296,821 |
 | 64 | 297,668 | 3.36 | 297,661–298,185 |
 | 128 | 299,189 | 3.34 | 298,820–299,220 |
+
+Throughput dipped 6.5% at batch size 2. Size 1 calls the single-authorization verifier directly. Size 2 enters the batch path, which groups chain jobs but has too few authorizations for 16-way challenge and root hashing. The timings cover the entire verification call, so the cost of each stage is still unmeasured.
 
 The C++ batch verifier groups chains by the number of steps remaining so AVX-512 can advance independent chains together. From 16 authorizations per batch, it also hashes challenges, contexts and endpoint commitments 16 at a time. Each signature still gets its own full 16-byte root comparison. [Benchmark implementation](research/sirwots_v1/test_sirwots_v1_interop.cpp)
 
@@ -141,12 +143,12 @@ cargo test --release -- --nocapture
 
 ## Design origins
 
-- **Rotating account keys.** The immediate source for the account design is Commonware’s proposal. Its “Accounts (user transactions)” section describes a stable account holding a current key hash and counter, with every signature authenticating the transaction and the next key hash. SirWOTS uses the same idea to rotate one-time keys. Commonware also credits earlier rotation schemes, including Mochimo. [Commonware proposal, issue 6022](https://github.com/commonwarexyz/monorepo/issues/6022)
-- **Constant-sum Winternitz encoding.** Bos and Chaum described the constant-sum method in *Provably Unforgeable Signatures*. Zhang, Cui and Yu analyzed it in the Winternitz setting. SirWOTS uses this idea to encode a 128-bit digest directly as 29 chain distances whose sum is 302. [Bos and Chaum, CRYPTO 1992](https://chaum.com/wp-content/uploads/2022/01/Bos-Chaum-1993-Chapter-Provably-Unforgeable-Signatures.pdf) · [Zhang, Cui and Yu, CRYPTO 2023](https://eprint.iacr.org/2023/850)
-- **Ethereum research on verification work.** Drake, Khovratovich, Kudinov and Wagner studied how incomparable encodings select chain positions for Ethereum validator signatures. Khovratovich, Kudinov and Wagner subsequently analyzed the tradeoff between signature size and verification cost. This work provides context for our parameter choices. Ethereum’s leanSig implements a generalized XMSS construction. SirWOTS uses the account’s current root and a signed successor to rotate authority. [Ethereum multisignature paper](https://eprint.iacr.org/2025/055) · [At the Top of the Hypercube](https://eprint.iacr.org/2025/889) · [leanSig implementation](https://github.com/leanEthereum/leanSig)
-- **Failure and recovery.** An Ethereum Research account-abstraction prototype identifies a concrete wallet problem. A failed application call can leave an already-used signer current. SirWOTS models a different transition in which the wallet can accept the expired authorization to rotate the used key without executing the payment. The proposed stateless fallback also follows the line of work on combining stateful signing with stateless recovery described by Kudinov and Nick and cited by Commonware. The current Rust instruction processor uses stateful Merkle-tree recovery. [Ethereum Research discussion](https://ethresear.ch/t/achieving-quantum-safety-through-ephemeral-key-pairs-and-account-abstraction/24273) · [Kudinov and Nick](https://eprint.iacr.org/2025/2203)
+- **Rotating account keys.** The immediate source for the account design is Commonware’s proposal. Its “Accounts (user transactions)” section describes a stable account holding a current key hash and counter, with every signature authenticating the transaction and the next key hash. SIR-WOTS uses the same idea to rotate one-time keys. Commonware also credits earlier rotation schemes, including Mochimo. [Commonware proposal, issue 6022](https://github.com/commonwarexyz/monorepo/issues/6022)
+- **Constant-sum Winternitz encoding.** Bos and Chaum described the constant-sum method in *Provably Unforgeable Signatures*. Zhang, Cui and Yu analyzed it in the Winternitz setting. SIR-WOTS uses this idea to encode a 128-bit digest directly as 29 chain distances whose sum is 302. [Bos and Chaum, CRYPTO 1992](https://chaum.com/wp-content/uploads/2022/01/Bos-Chaum-1993-Chapter-Provably-Unforgeable-Signatures.pdf) · [Zhang, Cui and Yu, CRYPTO 2023](https://eprint.iacr.org/2023/850)
+- **Ethereum research on verification work.** Drake, Khovratovich, Kudinov and Wagner studied how incomparable encodings select chain positions for Ethereum validator signatures. Khovratovich, Kudinov and Wagner subsequently analyzed the tradeoff between signature size and verification cost. This work provides context for our parameter choices. Ethereum’s leanSig implements a generalized XMSS construction. SIR-WOTS uses the account’s current root and a signed successor to rotate authority. [Ethereum multisignature paper](https://eprint.iacr.org/2025/055) · [At the Top of the Hypercube](https://eprint.iacr.org/2025/889) · [leanSig implementation](https://github.com/leanEthereum/leanSig)
+- **Failure and recovery.** An Ethereum Research account-abstraction prototype identifies a concrete wallet problem. A failed application call can leave an already-used signer current. SIR-WOTS models a different transition in which the wallet can accept the expired authorization to rotate the used key without executing the payment. The proposed stateless fallback also follows the line of work on combining stateful signing with stateless recovery described by Kudinov and Nick and cited by Commonware. The current Rust instruction processor uses stateful Merkle-tree recovery. [Ethereum Research discussion](https://ethresear.ch/t/achieving-quantum-safety-through-ephemeral-key-pairs-and-account-abstraction/24273) · [Kudinov and Nick](https://eprint.iacr.org/2025/2203)
 
-This repository brings these ideas together in the 29/25/302 profile, its 498-byte record, the C++ verifier and benchmark, the Rust wallet prototype, and the Lean model. Security bounds in the cited papers apply to the constructions and assumptions stated there. The exact SirWOTS transcript and rotating-key protocol still require their own analysis.
+This repository brings these ideas together in the 29/25/302 profile, its 498-byte record, the C++ verifier and benchmark, the Rust wallet prototype, and the Lean model. Security bounds in the cited papers apply to the constructions and assumptions stated there. The exact SIR-WOTS transcript and rotating-key protocol still require their own analysis.
 
 ## Repository guide
 
