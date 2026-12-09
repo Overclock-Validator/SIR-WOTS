@@ -2,7 +2,7 @@
 
 SirWOTS (Sequentially Independent, Renewable Winternitz One-Time Signatures) is a research prototype for authorizing actions on a stateful account. A signing lane holds a commitment to its current one-time key. Each authorization signs both an action and the next key commitment. Accepting it advances the lane by one generation while the account retains its identity.
 
-The baseline uses a **498-byte authorization**, **24 bytes of cryptographic state per lane**, and **302 SHA-256 chain steps per verification**. These figures exclude the transaction envelope, shared wallet metadata, signer storage, challenge hashing and endpoint hashing as applicable. The security of the complete signature scheme remains an open research question.
+SirWOTS-128 v2 uses a **498-byte authorization**, **24 bytes of cryptographic state per lane**, and **302 SHA-256 chain steps per verification**. These figures exclude the transaction envelope, shared wallet metadata, signer storage, challenge hashing and endpoint hashing as applicable. The security of the complete signature scheme remains an open research question.
 
 ## Design origins
 
@@ -33,20 +33,20 @@ Rust and C++ use the same 32-byte context ID, 52-byte chain input, 152-byte chal
 
 ### Ryzen 7 9700X benchmark
 
-On December 9, 2026, the v2 AVX-512 verifier reached **247,519 verifications/core/s at B=1** and **299,469 at B=128**. Relative to v1, throughput rose 19.4% for a single signature and 10.7% at B=128. Batches of 2 and 4 were slower by 5.7% and 1.2%, respectively. These directions held in all three runs.
+On December 9, 2026, the v2 AVX-512 verifier averaged **4.04 µs per signature** for single-signature calls on one Ryzen 7 9700X core. At a batch size of 128, it reached **299,469 verifications/core/s** (3.34 µs per signature).
 
-| Batch | v1 verifications/core/s | v1 µs/sig | v2 verifications/core/s | v2 µs/sig | v2 range, verifications/core/s | Change |
-|---:|---:|---:|---:|---:|---:|---:|
-| 1 | 207,378 | 4.82 | 247,519 | 4.04 | 247,470–248,528 | +19.4% |
-| 2 | 250,506 | 3.99 | 236,352 | 4.23 | 236,136–236,463 | -5.7% |
-| 4 | 261,446 | 3.82 | 258,212 | 3.87 | 257,918–258,797 | -1.2% |
-| 8 | 263,044 | 3.80 | 267,065 | 3.74 | 266,897–267,368 | +1.5% |
-| 16 | 270,437 | 3.70 | 290,678 | 3.44 | 290,425–290,972 | +7.5% |
-| 32 | 270,602 | 3.70 | 297,113 | 3.37 | 296,895–297,331 | +9.8% |
-| 64 | 271,116 | 3.69 | 297,977 | 3.36 | 297,895–298,314 | +9.9% |
-| 128 | 270,461 | 3.70 | 299,469 | 3.34 | 299,253–299,560 | +10.7% |
+| Batch size | Verifications/core/s | µs/signature | Throughput range across runs, verifications/core/s |
+|---:|---:|---:|---:|
+| 1 | 247,519 | 4.04 | 247,470–248,528 |
+| 2 | 236,352 | 4.23 | 236,136–236,463 |
+| 4 | 258,212 | 3.87 | 257,918–258,797 |
+| 8 | 267,065 | 3.74 | 266,897–267,368 |
+| 16 | 290,678 | 3.44 | 290,425–290,972 |
+| 32 | 297,113 | 3.37 | 296,895–297,331 |
+| 64 | 297,977 | 3.36 | 297,895–298,314 |
+| 128 | 299,469 | 3.34 | 299,253–299,560 |
 
-Both sweeps used GCC 15.2.0, Linux CPU 0, the performance governor, and deterministic fixtures already in memory. SMT was enabled with sibling CPU 8. Each value is the median of three process means. The range spans the three v2 rates. Each v2 process verified all 128 fixtures before timing, then timed `max(80, 4096 / B)` batches per row. v1 used `max(40, 2048 / B)`. The implementations use different transcripts and decoders. The v2 harness enables 16-way challenge, context and root hashing at B≥16. The measurements cover the whole verification path, so they cannot isolate any individual optimization. [v2 raw output and source hashes](benchmarks/zen5-9700x/v1-native.log) · [v1 raw output](benchmarks/zen5-9700x/native.log)
+The benchmark used GCC 15.2.0 and ran three times on Linux CPU 0 with the performance governor. SMT was enabled with sibling CPU 8. The table gives the median of the three run averages and the observed throughput range. Each process verified all 128 in-memory fixtures before timing, then measured `max(80, 4096 / B)` batches at each batch size `B`. [Raw output and source hashes](benchmarks/zen5-9700x/v1-native.log)
 
 To reproduce on a Linux x86-64 host with AVX-512, GCC with C++20 support, and CPU 0 available to the process, run from the repository root:
 
@@ -75,7 +75,6 @@ cargo test --release -- --nocapture
 ## Repository guide
 
 - [v2 native verifier and interop benchmark](research/sirwots_v1) contains the current C++ implementation, specification and Rust vector.
-- [v1 native verification and parameter experiments](research/stateful_auth) contains the C++ benchmark, hash implementations and encoding tradeoff analysis.
 - [Lean 4.19 model](research/stateful_auth/lean) builds with `lake build` from that directory.
 - [Solana wallet prototype](research/sirwots_solana_wallet) contains the Rust signer, verifier and lifecycle tests.
 - [CUDA prover](cuda), [Grøstl signature experiments](grostl_sig_v2), and [renewable-slot experiments](research/renewable_slots) preserve related research. The 498-byte verifier runs independently of these components.
