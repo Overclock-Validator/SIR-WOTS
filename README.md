@@ -4,7 +4,7 @@
 
 Stateless post-quantum signatures pose a tradeoff on Solana. A hash-based SLH-DSA-128s signature takes **7,856 bytes**, exceeding the **1,232-byte** limit for an entire legacy or v0 transaction. Falcon-512 uses lattice cryptography and has a **666-byte** padded signature and an **897-byte** public key. [SLH-DSA parameters](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.205.pdf) · [Solana transaction format](https://solana.com/developers/docs/core/transactions/transaction-structure) · [Falcon parameters](https://falcon-sign.info/)
 
-**SIR-WOTS uses mutable on-chain account state** to fit a SHA-256 authorization into **498 bytes**. On one Zen 5 core, the native C++ verifier processed **252K authorizations/s** individually and **299K/s** in batches of 128 (about **4.0 µs** and **3.3 µs** per authorization, respectively). On Solana, the wallet program uses the existing `sol_sha256` syscall for hashing. Validators can keep base-layer transaction signature verification stateless because the wallet manages its own keys. [Zen 5 benchmark](#ryzen-7-9700x-benchmark) · [Solana architecture](#solana)
+**SIR-WOTS uses mutable on-chain account state** to fit a SHA-256 authorization into **498 bytes**. On one Zen 5 core, the native C++ verifier processed **252K authorizations/s** individually and **299K/s** in batches of 128 (about **4.0 µs** and **3.3 µs** per authorization, respectively). On Solana, a relayer signs the outer transaction with Ed25519 and pays the fee. The wallet program separately verifies the SIR-WOTS authorization before it releases funds. [Zen 5 benchmark](#ryzen-7-9700x-benchmark) · [Solana architecture](#solana)
 
 ## Why SIR-WOTS?
 
@@ -148,7 +148,10 @@ The 1,232-byte limit for legacy and v0 transactions applies to the whole seriali
 
 ### Programmatic Signer integration
 
-A relayer can pay the network fee and submit a wallet authorization. In this design, validators verify the ordinary outer transaction, and the wallet program uses the existing SHA-256 syscall to authenticate the inner action. The wallet owns the rotating key state, so validators need no new key registry in the base signature verifier.
+SIR-WOTS replaces Ed25519 for wallet spending authorization. Each signing lane keeps its 24 bytes of rotating key state in the wallet account. The wallet program verifies each authorization using Solana’s existing `sol_sha256` syscall, so the base-layer signature verifier can stay stateless.
+
+- **On unmodified Solana today**, the relayer’s Ed25519 signature pays for submission. A payment from the wallet’s program-derived address (PDA) requires a valid **498-byte SIR-WOTS authorization**. Even someone who obtains the relayer’s fee-payer key cannot use that key alone to authorize a payment from the wallet.
+- **With Solana’s Programmatic Signer model**, a relayer still signs the outer transaction and pays the fee. The PDA gets signer privileges for the approved inner instructions. The published implementation verifies an Ed25519 approval. A SIR-WOTS integration would replace that inner approval while retaining the outer Ed25519 signature. [Programmatic Signer documentation](https://www.solana-program.com/docs/programmatic-signer)
 
 Solana’s Programmatic Signer uses a similar off-chain approval, relayer and executor flow. Its documentation describes that flow as an alternative to durable nonces and links the proposed nonce removal in SIMD-0723. SIR-WOTS currently provides its own feature-gated SBF entrypoint, account serializer and CPI dispatcher. The local validator exercises the SBF program with a real System Program transfer. Programmatic Signer interoperability still needs testing. [Programmatic Signer](https://www.solana-program.com/docs/programmatic-signer) · [Instruction processor](research/sirwots_solana_wallet/src/solana_program.rs)
 
