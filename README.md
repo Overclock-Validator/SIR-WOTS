@@ -101,9 +101,11 @@ One run with Go 1.27.3 on Ryzen 7 9700X CPU 0 under the performance governor mea
 
 | Go backend | One authorization | Batch of 128, per authorization | Verifications/core/s at 128 |
 | --- | ---: | ---: | ---: |
-| Generic | 17.19 µs | 17.30 µs | 57,796 |
-| AVX2 | 12.56 µs | 10.22 µs | 97,832 |
-| AVX-512 | 6.66 µs | 4.63 µs | 216,090 |
+| Generic | 17.04 µs | 16.99 µs | 58,867 |
+| AVX2 | 10.40 µs | 9.98 µs | 100,160 |
+| AVX-512 | 5.27 µs | 4.40 µs | 227,253 |
+
+A separate comparison verified the same Rust signature 200,000 times per run with AVX-512 on CPU 0. The median of three runs was **5.64 µs in Go** and **4.09 µs in C++**. The batch sweep above uses its own signed fixtures. [Shared Rust vector](research/sirwots_v1/test_vector_v1.h) · [Measurements](benchmarks/zen5-9700x/v1-go.log)
 
 To run the full sweep on Linux with CPU 0 available and Go 1.24 or later:
 

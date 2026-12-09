@@ -149,36 +149,60 @@ func verifySingleAVX2(ctx Context, pkRoot [16]byte, action Action, authBytes []b
 		w[15][lane] = 416
 	}
 
-	for base := 0; base < nActive; base += 8 {
-		cnt := nActive - base
-		if cnt > 8 {
-			cnt = 8
-		}
-		for lane := 0; lane < cnt; lane++ {
-			job := active[base+lane]
-			ci := int(job.chainIdx)
-			startStep := uint32(Cap - int(job.steps))
-			w[8][lane] = (uint32(ci) << 16) | startStep
-			off := 34 + ci*16
-			w[9][lane] = binary.BigEndian.Uint32(authBytes[off : off+4])
-			w[10][lane] = binary.BigEndian.Uint32(authBytes[off+4 : off+8])
-			w[11][lane] = binary.BigEndian.Uint32(authBytes[off+8 : off+12])
-			w[12][lane] = binary.BigEndian.Uint32(authBytes[off+12 : off+16])
-		}
-		// Step in ascending delta chunks from shortest lane to longest lane.
-		curDone := uint8(0)
-		for lane := cnt - 1; lane >= 0; lane-- {
-			job := active[base+lane]
-			if job.steps > curDone {
-				delta := uint64(job.steps - curDone)
-				sha256Chain52x8AVX2(&w, delta)
-				curDone = job.steps
+	var rem [8]uint8
+	var cid [8]uint8
+	nextIdx := 0
+	for lane := 0; lane < 8 && nextIdx < nActive; lane++ {
+		job := active[nextIdx]
+		nextIdx++
+		ci := int(job.chainIdx)
+		cid[lane] = job.chainIdx
+		rem[lane] = job.steps
+		w[8][lane] = (uint32(ci) << 16) | uint32(Cap-int(job.steps))
+		off := 34 + ci*16
+		w[9][lane] = binary.BigEndian.Uint32(authBytes[off : off+4])
+		w[10][lane] = binary.BigEndian.Uint32(authBytes[off+4 : off+8])
+		w[11][lane] = binary.BigEndian.Uint32(authBytes[off+8 : off+12])
+		w[12][lane] = binary.BigEndian.Uint32(authBytes[off+12 : off+16])
+	}
+
+	// Dynamic LPT lane-refill: as soon as any lane finishes, immediately load the next queued chain.
+	for {
+		minRem := uint8(255)
+		for lane := 0; lane < 8; lane++ {
+			if rem[lane] > 0 && rem[lane] < minRem {
+				minRem = rem[lane]
 			}
-			dst := CtxIDLen + int(job.chainIdx)*16
-			binary.BigEndian.PutUint32(rootBuf[dst:dst+4], w[9][lane])
-			binary.BigEndian.PutUint32(rootBuf[dst+4:dst+8], w[10][lane])
-			binary.BigEndian.PutUint32(rootBuf[dst+8:dst+12], w[11][lane])
-			binary.BigEndian.PutUint32(rootBuf[dst+12:dst+16], w[12][lane])
+		}
+		if minRem == 255 {
+			break
+		}
+		sha256Chain52x8AVX2(&w, uint64(minRem))
+		for lane := 0; lane < 8; lane++ {
+			if rem[lane] == 0 {
+				continue
+			}
+			rem[lane] -= minRem
+			if rem[lane] == 0 {
+				dst := CtxIDLen + int(cid[lane])*16
+				binary.BigEndian.PutUint32(rootBuf[dst:dst+4], w[9][lane])
+				binary.BigEndian.PutUint32(rootBuf[dst+4:dst+8], w[10][lane])
+				binary.BigEndian.PutUint32(rootBuf[dst+8:dst+12], w[11][lane])
+				binary.BigEndian.PutUint32(rootBuf[dst+12:dst+16], w[12][lane])
+				if nextIdx < nActive {
+					job := active[nextIdx]
+					nextIdx++
+					ci := int(job.chainIdx)
+					cid[lane] = job.chainIdx
+					rem[lane] = job.steps
+					w[8][lane] = (uint32(ci) << 16) | uint32(Cap-int(job.steps))
+					off := 34 + ci*16
+					w[9][lane] = binary.BigEndian.Uint32(authBytes[off : off+4])
+					w[10][lane] = binary.BigEndian.Uint32(authBytes[off+4 : off+8])
+					w[11][lane] = binary.BigEndian.Uint32(authBytes[off+8 : off+12])
+					w[12][lane] = binary.BigEndian.Uint32(authBytes[off+12 : off+16])
+				}
+			}
 		}
 	}
 
@@ -231,35 +255,60 @@ func verifySingleAVX512(ctx Context, pkRoot [16]byte, action Action, authBytes [
 		w[15][lane] = 416
 	}
 
-	for base := 0; base < nActive; base += 16 {
-		cnt := nActive - base
-		if cnt > 16 {
-			cnt = 16
-		}
-		for lane := 0; lane < cnt; lane++ {
-			job := active[base+lane]
-			ci := int(job.chainIdx)
-			startStep := uint32(Cap - int(job.steps))
-			w[8][lane] = (uint32(ci) << 16) | startStep
-			off := 34 + ci*16
-			w[9][lane] = binary.BigEndian.Uint32(authBytes[off : off+4])
-			w[10][lane] = binary.BigEndian.Uint32(authBytes[off+4 : off+8])
-			w[11][lane] = binary.BigEndian.Uint32(authBytes[off+8 : off+12])
-			w[12][lane] = binary.BigEndian.Uint32(authBytes[off+12 : off+16])
-		}
-		curDone := uint8(0)
-		for lane := cnt - 1; lane >= 0; lane-- {
-			job := active[base+lane]
-			if job.steps > curDone {
-				delta := uint64(job.steps - curDone)
-				sha256Chain52x16AVX512(&w, delta)
-				curDone = job.steps
+	var rem [16]uint8
+	var cid [16]uint8
+	nextIdx := 0
+	for lane := 0; lane < 16 && nextIdx < nActive; lane++ {
+		job := active[nextIdx]
+		nextIdx++
+		ci := int(job.chainIdx)
+		cid[lane] = job.chainIdx
+		rem[lane] = job.steps
+		w[8][lane] = (uint32(ci) << 16) | uint32(Cap-int(job.steps))
+		off := 34 + ci*16
+		w[9][lane] = binary.BigEndian.Uint32(authBytes[off : off+4])
+		w[10][lane] = binary.BigEndian.Uint32(authBytes[off+4 : off+8])
+		w[11][lane] = binary.BigEndian.Uint32(authBytes[off+8 : off+12])
+		w[12][lane] = binary.BigEndian.Uint32(authBytes[off+12 : off+16])
+	}
+
+	// Dynamic LPT lane-refill: immediately refills any freed SIMD lane with the next queued chain.
+	for {
+		minRem := uint8(255)
+		for lane := 0; lane < 16; lane++ {
+			if rem[lane] > 0 && rem[lane] < minRem {
+				minRem = rem[lane]
 			}
-			dst := CtxIDLen + int(job.chainIdx)*16
-			binary.BigEndian.PutUint32(rootBuf[dst:dst+4], w[9][lane])
-			binary.BigEndian.PutUint32(rootBuf[dst+4:dst+8], w[10][lane])
-			binary.BigEndian.PutUint32(rootBuf[dst+8:dst+12], w[11][lane])
-			binary.BigEndian.PutUint32(rootBuf[dst+12:dst+16], w[12][lane])
+		}
+		if minRem == 255 {
+			break
+		}
+		sha256Chain52x16AVX512(&w, uint64(minRem))
+		for lane := 0; lane < 16; lane++ {
+			if rem[lane] == 0 {
+				continue
+			}
+			rem[lane] -= minRem
+			if rem[lane] == 0 {
+				dst := CtxIDLen + int(cid[lane])*16
+				binary.BigEndian.PutUint32(rootBuf[dst:dst+4], w[9][lane])
+				binary.BigEndian.PutUint32(rootBuf[dst+4:dst+8], w[10][lane])
+				binary.BigEndian.PutUint32(rootBuf[dst+8:dst+12], w[11][lane])
+				binary.BigEndian.PutUint32(rootBuf[dst+12:dst+16], w[12][lane])
+				if nextIdx < nActive {
+					job := active[nextIdx]
+					nextIdx++
+					ci := int(job.chainIdx)
+					cid[lane] = job.chainIdx
+					rem[lane] = job.steps
+					w[8][lane] = (uint32(ci) << 16) | uint32(Cap-int(job.steps))
+					off := 34 + ci*16
+					w[9][lane] = binary.BigEndian.Uint32(authBytes[off : off+4])
+					w[10][lane] = binary.BigEndian.Uint32(authBytes[off+4 : off+8])
+					w[11][lane] = binary.BigEndian.Uint32(authBytes[off+8 : off+12])
+					w[12][lane] = binary.BigEndian.Uint32(authBytes[off+12 : off+16])
+				}
+			}
 		}
 	}
 

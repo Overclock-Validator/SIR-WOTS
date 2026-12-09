@@ -1,3 +1,4 @@
+CPU 0, performance governor. Shared-vector runs after the standard suite use 200,000 full AVX-512 verifications each, with the process order rotated. old-go = 6837375.
 go version go1.27.3 linux/amd64
 performance
 === RUN   TestCanonicalRustV1InteropVector
@@ -13,33 +14,81 @@ goos: linux
 goarch: amd64
 pkg: github.com/Overclock-Validator/SIR-WOTS/research/sirwots_go
 cpu: AMD Ryzen 7 9700X 8-Core Processor
-BenchmarkVerifyStages/Challenge128        	 9977239	       120.1 ns/op	       0 B/op	       0 allocs/op
-BenchmarkVerifyStages/ContextID           	13900543	        86.99 ns/op	       0 B/op	       0 allocs/op
-BenchmarkVerifyStages/UnrankV1            	 1996639	       602.5 ns/op	       0 B/op	       0 allocs/op
-BenchmarkVerifyStages/RootCommit496B      	 5466506	       219.2 ns/op	       0 B/op	       0 allocs/op
-BenchmarkVerifyBatch/generic/B=1          	   69828	     17194 ns/op	        17.19 us/sig	     58161 verifs/core/s	       0 B/op	       0 allocs/op
-BenchmarkVerifyBatch/generic/B=2          	   34850	     34286 ns/op	        17.14 us/sig	     58333 verifs/core/s	       0 B/op	       0 allocs/op
-BenchmarkVerifyBatch/generic/B=4          	   17443	     68974 ns/op	        17.24 us/sig	     57993 verifs/core/s	       0 B/op	       0 allocs/op
-BenchmarkVerifyBatch/generic/B=8          	    8720	    137982 ns/op	        17.25 us/sig	     57978 verifs/core/s	       0 B/op	       0 allocs/op
-BenchmarkVerifyBatch/generic/B=16         	    4363	    275983 ns/op	        17.25 us/sig	     57974 verifs/core/s	       0 B/op	       0 allocs/op
-BenchmarkVerifyBatch/generic/B=32         	    2178	    552627 ns/op	        17.27 us/sig	     57905 verifs/core/s	       0 B/op	       0 allocs/op
-BenchmarkVerifyBatch/generic/B=64         	    1087	   1106212 ns/op	        17.28 us/sig	     57855 verifs/core/s	       0 B/op	       0 allocs/op
-BenchmarkVerifyBatch/generic/B=128        	     542	   2214687 ns/op	        17.30 us/sig	     57796 verifs/core/s	       0 B/op	       0 allocs/op
-BenchmarkVerifyBatch/avx2/B=1             	   95571	     12557 ns/op	        12.56 us/sig	     79638 verifs/core/s	       0 B/op	       0 allocs/op
-BenchmarkVerifyBatch/avx2/B=2             	   52183	     22991 ns/op	        11.50 us/sig	     86992 verifs/core/s	       0 B/op	       0 allocs/op
-BenchmarkVerifyBatch/avx2/B=4             	   27691	     43323 ns/op	        10.83 us/sig	     92331 verifs/core/s	       0 B/op	       0 allocs/op
-BenchmarkVerifyBatch/avx2/B=8             	   14384	     83445 ns/op	        10.43 us/sig	     95872 verifs/core/s	       0 B/op	       0 allocs/op
-BenchmarkVerifyBatch/avx2/B=16            	    7273	    164801 ns/op	        10.30 us/sig	     97087 verifs/core/s	       0 B/op	       0 allocs/op
-BenchmarkVerifyBatch/avx2/B=32            	    3655	    328404 ns/op	        10.26 us/sig	     97441 verifs/core/s	       0 B/op	       0 allocs/op
-BenchmarkVerifyBatch/avx2/B=64            	    1833	    654637 ns/op	        10.23 us/sig	     97764 verifs/core/s	       0 B/op	       0 allocs/op
-BenchmarkVerifyBatch/avx2/B=128           	     916	   1308360 ns/op	        10.22 us/sig	     97832 verifs/core/s	       0 B/op	       0 allocs/op
-BenchmarkVerifyBatch/avx512/B=1           	  179896	      6664 ns/op	         6.664 us/sig	    150062 verifs/core/s	       0 B/op	       0 allocs/op
-BenchmarkVerifyBatch/avx512/B=2           	  106653	     11242 ns/op	         5.621 us/sig	    177905 verifs/core/s	       0 B/op	       0 allocs/op
-BenchmarkVerifyBatch/avx512/B=4           	   57909	     20725 ns/op	         5.181 us/sig	    193005 verifs/core/s	       0 B/op	       0 allocs/op
-BenchmarkVerifyBatch/avx512/B=8           	   31233	     38407 ns/op	         4.801 us/sig	    208297 verifs/core/s	       0 B/op	       0 allocs/op
-BenchmarkVerifyBatch/avx512/B=16          	   15961	     75142 ns/op	         4.696 us/sig	    212930 verifs/core/s	       0 B/op	       0 allocs/op
-BenchmarkVerifyBatch/avx512/B=32          	    8048	    149097 ns/op	         4.659 us/sig	    214626 verifs/core/s	       0 B/op	       0 allocs/op
-BenchmarkVerifyBatch/avx512/B=64          	    4045	    296453 ns/op	         4.632 us/sig	    215886 verifs/core/s	       0 B/op	       0 allocs/op
-BenchmarkVerifyBatch/avx512/B=128         	    2024	    592345 ns/op	         4.628 us/sig	    216090 verifs/core/s	       0 B/op	       0 allocs/op
+BenchmarkVerifyStages/Challenge128        	10052088	       119.3 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifyStages/ContextID           	13858621	        86.71 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifyStages/UnrankV1            	 3363241	       356.8 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifyStages/RootCommit496B      	 5464905	       219.4 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifyBatch/generic/B=1          	   70400	     17042 ns/op	        17.04 us/sig	     58679 verifs/core/s	       0 B/op	       0 allocs/op
+BenchmarkVerifyBatch/generic/B=2          	   35461	     33817 ns/op	        16.91 us/sig	     59142 verifs/core/s	       0 B/op	       0 allocs/op
+BenchmarkVerifyBatch/generic/B=4          	   17728	     67703 ns/op	        16.93 us/sig	     59081 verifs/core/s	       0 B/op	       0 allocs/op
+BenchmarkVerifyBatch/generic/B=8          	    8856	    135290 ns/op	        16.91 us/sig	     59132 verifs/core/s	       0 B/op	       0 allocs/op
+BenchmarkVerifyBatch/generic/B=16         	    4435	    270577 ns/op	        16.91 us/sig	     59133 verifs/core/s	       0 B/op	       0 allocs/op
+BenchmarkVerifyBatch/generic/B=32         	    2214	    541749 ns/op	        16.93 us/sig	     59068 verifs/core/s	       0 B/op	       0 allocs/op
+BenchmarkVerifyBatch/generic/B=64         	    1105	   1085248 ns/op	        16.96 us/sig	     58973 verifs/core/s	       0 B/op	       0 allocs/op
+BenchmarkVerifyBatch/generic/B=128        	     550	   2174375 ns/op	        16.99 us/sig	     58867 verifs/core/s	       0 B/op	       0 allocs/op
+BenchmarkVerifyBatch/avx2/B=1             	  115327	     10404 ns/op	        10.40 us/sig	     96117 verifs/core/s	       0 B/op	       0 allocs/op
+BenchmarkVerifyBatch/avx2/B=2             	   53176	     22570 ns/op	        11.28 us/sig	     88614 verifs/core/s	       0 B/op	       0 allocs/op
+BenchmarkVerifyBatch/avx2/B=4             	   28372	     42294 ns/op	        10.57 us/sig	     94577 verifs/core/s	       0 B/op	       0 allocs/op
+BenchmarkVerifyBatch/avx2/B=8             	   14737	     81424 ns/op	        10.18 us/sig	     98251 verifs/core/s	       0 B/op	       0 allocs/op
+BenchmarkVerifyBatch/avx2/B=16            	    7456	    160886 ns/op	        10.06 us/sig	     99449 verifs/core/s	       0 B/op	       0 allocs/op
+BenchmarkVerifyBatch/avx2/B=32            	    3748	    320243 ns/op	        10.01 us/sig	     99924 verifs/core/s	       0 B/op	       0 allocs/op
+BenchmarkVerifyBatch/avx2/B=64            	    1879	    638537 ns/op	         9.977 us/sig	    100229 verifs/core/s	       0 B/op	       0 allocs/op
+BenchmarkVerifyBatch/avx2/B=128           	     938	   1277952 ns/op	         9.984 us/sig	    100160 verifs/core/s	       0 B/op	       0 allocs/op
+BenchmarkVerifyBatch/avx512/B=1           	  227431	      5274 ns/op	         5.274 us/sig	    189608 verifs/core/s	       0 B/op	       0 allocs/op
+BenchmarkVerifyBatch/avx512/B=2           	  110768	     10833 ns/op	         5.417 us/sig	    184619 verifs/core/s	       0 B/op	       0 allocs/op
+BenchmarkVerifyBatch/avx512/B=4           	   60706	     19760 ns/op	         4.940 us/sig	    202430 verifs/core/s	       0 B/op	       0 allocs/op
+BenchmarkVerifyBatch/avx512/B=8           	   32880	     36492 ns/op	         4.561 us/sig	    219226 verifs/core/s	       0 B/op	       0 allocs/op
+BenchmarkVerifyBatch/avx512/B=16          	   16810	     71336 ns/op	         4.459 us/sig	    224290 verifs/core/s	       0 B/op	       0 allocs/op
+BenchmarkVerifyBatch/avx512/B=32          	    8490	    141201 ns/op	         4.413 us/sig	    226627 verifs/core/s	       0 B/op	       0 allocs/op
+BenchmarkVerifyBatch/avx512/B=64          	    4266	    281125 ns/op	         4.393 us/sig	    227657 verifs/core/s	       0 B/op	       0 allocs/op
+BenchmarkVerifyBatch/avx512/B=128         	    2127	    563248 ns/op	         4.400 us/sig	    227253 verifs/core/s	       0 B/op	       0 allocs/op
 PASS
-ok 	github.com/Overclock-Validator/SIR-WOTS/research/sirwots_go	39.886s
+ok 	github.com/Overclock-Validator/SIR-WOTS/research/sirwots_go	39.430s
+Matched Rust vector, previous Go (6837375)
+goos: linux
+goarch: amd64
+pkg: github.com/Overclock-Validator/SIR-WOTS/research/sirwots_go
+cpu: AMD Ryzen 7 9700X 8-Core Processor
+BenchmarkMatched	  200000	      6665 ns/op	       0 B/op	       0 allocs/op
+PASS
+new-go
+goos: linux
+goarch: amd64
+pkg: github.com/Overclock-Validator/SIR-WOTS/research/sirwots_go
+cpu: AMD Ryzen 7 9700X 8-Core Processor
+BenchmarkMatched	  200000	      5635 ns/op	       0 B/op	       0 allocs/op
+PASS
+matched-cpp
+C++ shared vector: 4.085 us/sig
+new-go
+goos: linux
+goarch: amd64
+pkg: github.com/Overclock-Validator/SIR-WOTS/research/sirwots_go
+cpu: AMD Ryzen 7 9700X 8-Core Processor
+BenchmarkMatched	  200000	      5636 ns/op	       0 B/op	       0 allocs/op
+PASS
+matched-cpp
+C++ shared vector: 4.087 us/sig
+old-go
+goos: linux
+goarch: amd64
+pkg: github.com/Overclock-Validator/SIR-WOTS/research/sirwots_go
+cpu: AMD Ryzen 7 9700X 8-Core Processor
+BenchmarkMatched	  200000	      6674 ns/op	       0 B/op	       0 allocs/op
+PASS
+matched-cpp
+C++ shared vector: 4.088 us/sig
+old-go
+goos: linux
+goarch: amd64
+pkg: github.com/Overclock-Validator/SIR-WOTS/research/sirwots_go
+cpu: AMD Ryzen 7 9700X 8-Core Processor
+BenchmarkMatched	  200000	      6676 ns/op	       0 B/op	       0 allocs/op
+PASS
+new-go
+goos: linux
+goarch: amd64
+pkg: github.com/Overclock-Validator/SIR-WOTS/research/sirwots_go
+cpu: AMD Ryzen 7 9700X 8-Core Processor
+BenchmarkMatched	  200000	      5635 ns/op	       0 B/op	       0 allocs/op
+PASS
