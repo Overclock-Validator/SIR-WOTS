@@ -1,22 +1,27 @@
-# SirWOTS
+# SIR-WOTS
 
-SirWOTS is a research prototype for post-quantum Solana smart wallets. When you sign a payment, you also authorize the key for the next payment. Your wallet address stays the same.
+**Sequentially Independent, Renewable Winternitz One-Time Signatures** is a hash-based research prototype for post-quantum Solana smart wallets.
 
-- **Cryptography:** Winternitz one-time signatures built from SHA-256 hash chains. Verifying one authorization takes 302 chain steps.
-- **Stateful signing:** Each key signs once. The wallet tracks the current key and a counter in **24 bytes** per independent sequence of payments (a *signing lane*).
-- **Signature size:** **498 bytes** for the complete authorization, including the commitment to the next key.
-- **Verification time:** **About 4 microseconds** for one authorization on a single Ryzen 7 9700X core with AVX-512. [Benchmark](#ryzen-7-9700x-benchmark)
-- **Security status:** The Lean model proves properties of the encoding and key rotation. A security proof for the complete scheme remains open. [Security analysis](#what-the-security-analysis-establishes)
+## Why SIR-WOTS?
 
-## Why use wallet state?
+When you sign a payment, you also authorize the key for the next payment. The wallet records that change when it accepts the payment. Your address stays the same, and each payment can carry a compact signature because the wallet already knows which key to verify it against.
 
-A Solana wallet can update its account data when it accepts a payment. SirWOTS uses that update to record which key may sign next. The wallet verifies each authorization against a key it already knows, so the payment can omit a Merkle proof linking that key to a long-lived root.
+Each key can sign only once, even if the payment never lands. The signer saves the authorization before returning it so a retry can submit the same bytes. A wallet can track several independent sequences of one-time keys. Each sequence is called a **signing lane**. [Signing journal](research/sirwots_solana_wallet/src/signer.rs)
 
-That saves space and gives the signer a responsibility: it must remember which keys it has used, even if a payment never lands. Signing two different payments with the same key breaks the one-time signing assumption. The prototype journals the signed authorization before returning it, so a retry can send the original bytes. [Signing journal](research/sirwots_solana_wallet/src/signer.rs)
+## At a glance
+
+| Property | Current SIR-WOTS profile |
+| --- | --- |
+| Authorization size | **498 bytes**, including the commitment to the next key |
+| Native verification time | **About 4 microseconds** for one authorization on one Ryzen 7 9700X core with AVX-512. [Benchmark](#ryzen-7-9700x-benchmark) |
+| Wallet state | **24 bytes per signing lane** for the current key commitment and generation counter |
+| Cryptography | SHA-256 Winternitz chains. Each of the 29 chains has 25 steps, and verification performs exactly 302 chain steps in total. |
+| Solana compute | **34,133 modeled compute units** for 305 SHA-256 calls. Full wallet execution still needs an SBF runtime measurement. [Solana details](#solana) |
+| Security status | Lean proofs cover properties of the encoding and key rotation. A proof for the complete scheme remains open. [Security analysis](#what-the-security-analysis-establishes) |
 
 ## How the 498-byte profile works
 
-A wallet can track several sequences of one-time keys independently. Each sequence is called a **signing lane**. Approving an action advances only the selected lane. Each lane needs 24 bytes of wallet state for its 16-byte key commitment and 8-byte generation counter.
+Approving an action advances only the selected lane. The wallet installs the new 16-byte key commitment and increments the lane’s 8-byte generation counter.
 
 | Field | Bytes | Purpose |
 | --- | ---: | --- |
@@ -26,7 +31,7 @@ A wallet can track several sequences of one-time keys independently. Each sequen
 | 29 chain openings | 464 | Supply one 16-byte value per chain |
 | **Total** | **498** | |
 
-SirWOTS stands for Sequentially Independent, Renewable Winternitz One-Time Signatures. Each chain has 25 steps. The verifier maps a 128-bit challenge to 29 digits between 0 and 25 whose sum is 302. The signer derives these digits directly from the digest without searching for a favorable randomizer. Each digit gives the number of steps remaining from the disclosed opening to its endpoint. The verifier hashes forward, commits to the ordered endpoints, and checks the entire 16-byte root against the current lane.
+Each chain has 25 steps. The verifier maps a 128-bit challenge to 29 digits between 0 and 25 whose sum is 302. The signer derives these digits directly from the digest without searching for a favorable randomizer. Each digit gives the number of steps remaining from the disclosed opening to its endpoint. The verifier hashes forward, commits to the ordered endpoints, and checks the entire 16-byte root against the current lane.
 
 The fixed sum has a useful consequence. Changing the digit vector requires increasing at least one digit and decreasing another. Advancing the disclosed values along their chains alone cannot yield the honest openings for a different vector.
 
