@@ -4,7 +4,7 @@
 
 Stateless post-quantum signatures pose a tradeoff on Solana. A hash-based SLH-DSA-128s signature takes **7,856 bytes**, exceeding the **1,232-byte** limit for an entire legacy or v0 transaction. Falcon-512 uses lattice cryptography and has a **666-byte** padded signature and an **897-byte** public key. [SLH-DSA parameters](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.205.pdf) · [Solana transaction format](https://solana.com/developers/docs/core/transactions/transaction-structure) · [Falcon parameters](https://falcon-sign.info/)
 
-**SIR-WOTS uses mutable on-chain account state** to fit a SHA-256 authorization into **498 bytes**. On one Zen 5 core, the native verifier processed **252K authorizations/s** individually and **299K/s** in batches of 128 (about **4.0 µs** and **3.3 µs** per authorization, respectively). On Solana, the wallet program uses the existing `sol_sha256` syscall for hashing. Validators can keep base-layer transaction signature verification stateless because the wallet manages its own keys. [Zen 5 benchmark](#ryzen-7-9700x-benchmark) · [Solana architecture](#solana)
+**SIR-WOTS uses mutable on-chain account state** to fit a SHA-256 authorization into **498 bytes**. On one Zen 5 core, the native C++ verifier processed **252K authorizations/s** individually and **299K/s** in batches of 128 (about **4.0 µs** and **3.3 µs** per authorization, respectively). On Solana, the wallet program uses the existing `sol_sha256` syscall for hashing. Validators can keep base-layer transaction signature verification stateless because the wallet manages its own keys. [Zen 5 benchmark](#ryzen-7-9700x-benchmark) · [Solana architecture](#solana)
 
 ## Why SIR-WOTS?
 
@@ -62,11 +62,11 @@ A proposed classical random-oracle bound for forging a new payload after one sig
 
 ## Current implementation and wire format
 
-Rust and C++ implement the frozen SIR-WOTS-128 v1 wire format. Each chain step hashes the full 32-byte context ID, a two-byte chain index, a two-byte step index, and a 16-byte node. The 52-byte input fits in one padded SHA-256 block. A four-chain grouped decoder maps the 128-bit digest of the 152-byte challenge to chain distances. The shared vector covers the 498-byte authorization, expected root, challenge digest, and all 29 chain positions. The C++ test verifies the Rust signature with both scalar and AVX-512 paths and rejects a modified opening. [Wire specification](research/sirwots_v1/SPEC_V1.md) · [Signed vector](research/sirwots_v1/test_vector_v1.h)
+Rust, C++, and Go implement the frozen SIR-WOTS-128 v1 wire format. Each chain step hashes the full 32-byte context ID, a two-byte chain index, a two-byte step index, and a 16-byte node. The 52-byte input fits in one padded SHA-256 block. A four-chain grouped decoder maps the 128-bit digest of the 152-byte challenge to chain distances. The shared vector covers the 498-byte authorization, expected root, challenge digest, and all 29 chain positions. The C++ test verifies the Rust signature with both scalar and AVX-512 paths and rejects a modified opening. [Wire specification](research/sirwots_v1/SPEC_V1.md) · [Signed vector](research/sirwots_v1/test_vector_v1.h)
 
 ### Ryzen 7 9700X benchmark
 
-On December 9, 2026, the AVX-512 verifier reached **251,785 verifications/core/s** for individual authorizations (3.97 µs each). At a batch size of 128, it reached **299,189 verifications/core/s** (3.34 µs per signature).
+On December 9, 2026, the C++ AVX-512 verifier reached **251,785 verifications/core/s** for individual authorizations (3.97 µs each). At a batch size of 128, it reached **299,189 verifications/core/s** (3.34 µs per signature).
 
 | Batch size | Verifications/core/s | µs/signature | Throughput range across runs, verifications/core/s |
 |---:|---:|---:|---:|
@@ -91,6 +91,26 @@ To reproduce on a Linux x86-64 host with AVX-512, GCC with C++20 support, and CP
 cd research/sirwots_v1
 g++ -O3 -std=c++20 -march=native -mtune=native test_sirwots_v1_interop.cpp -o test_sirwots_v1_interop
 for run in 1 2 3; do taskset -c 0 ./test_sirwots_v1_interop --backend=avx512; done
+```
+
+### Go verifier and benchmarks
+
+The Go module verifies the same 498-byte Rust vector with the portable `crypto/sha256` implementation and the amd64 AVX2 and AVX-512 assembly backends. Verification selects the backend at runtime. The Go signing helpers leave durable one-time-key tracking to the caller. [Go package and tests](research/sirwots_go)
+
+One run with Go 1.27.3 on Ryzen 7 9700X CPU 0 under the performance governor measured the following times for full verification. At batch size 128, the time is the batch duration divided by 128 distinct authorizations. All three backends reported zero allocations per timed operation after warmup. [Full test and benchmark output](benchmarks/zen5-9700x/v1-go.log)
+
+| Go backend | One authorization | Batch of 128, per authorization | Verifications/core/s at 128 |
+| --- | ---: | ---: | ---: |
+| Generic | 17.19 µs | 17.30 µs | 57,796 |
+| AVX2 | 12.56 µs | 10.22 µs | 97,832 |
+| AVX-512 | 6.66 µs | 4.63 µs | 216,090 |
+
+To run the full sweep on Linux with CPU 0 available and Go 1.24 or later:
+
+```sh
+cd research/sirwots_go
+taskset -c 0 go test -v ./...
+taskset -c 0 go test -bench=. -benchmem -benchtime=1s -run='^$' ./...
 ```
 
 ## Solana
