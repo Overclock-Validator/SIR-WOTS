@@ -1,6 +1,6 @@
 # SIR-WOTS
 
-**Sequentially Independent, Renewable Winternitz One-Time Signatures** is a hash-only (SHA-256) research prototype for post-quantum Solana smart wallets, with no lattice assumptions and no signing-time grinding.
+**Sequentially Independent, Renewable Winternitz One-Time Signatures** is a hash-only (SHA-256) research prototype for post-quantum Solana smart wallets, with no lattice assumptions and no signing-time grinding. With every accepted payment, the signing key rotates and your **wallet address stays the same**.
 
 Stateless post-quantum signatures pose a tradeoff on Solana. A hash-based SLH-DSA-128s signature takes **7,856 bytes**, exceeding the **1,232-byte** limit for an entire legacy or v0 transaction. Falcon-512 uses lattice cryptography and has a **666-byte** padded signature and an **897-byte** public key. [SLH-DSA parameters](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.205.pdf) · [Solana transaction format](https://solana.com/developers/docs/core/transactions/transaction-structure) · [Falcon parameters](https://falcon-sign.info/)
 
