@@ -2,7 +2,7 @@
 
 SirWOTS (Sequentially Independent, Renewable Winternitz One-Time Signatures) is a research prototype for authorizing actions on a stateful account. A signing lane holds a commitment to its current one-time key. Each authorization signs both an action and the next key commitment. Accepting it advances the lane by one generation while the account retains its identity.
 
-SirWOTS-128 v2 uses a **498-byte authorization**, **24 bytes of cryptographic state per lane**, and **302 SHA-256 chain steps per verification**. These figures exclude the transaction envelope, shared wallet metadata, signer storage, challenge hashing and endpoint hashing as applicable. The security of the complete signature scheme remains an open research question.
+The current SirWOTS-128 profile uses a **498-byte authorization**, **24 bytes of cryptographic state per lane**, and **302 SHA-256 chain steps per verification**. These figures exclude the transaction envelope, shared wallet metadata, signer storage, challenge hashing and endpoint hashing as applicable. The security of the complete signature scheme remains an open research question.
 
 ## Design origins
 
@@ -25,28 +25,34 @@ This repository brings these ideas together in the 29/25/302 profile, its 498-by
 
 Each chain has 25 steps. The verifier maps a 128-bit challenge to 29 digits between 0 and 25 whose sum is 302. Each digit gives the number of steps remaining from the disclosed opening to its endpoint. The verifier hashes forward, commits to the ordered endpoints, and checks the entire 16-byte root against the current lane. The 16-byte root and 8-byte generation make up the 24-byte lane state.
 
-The fixed sum has a useful consequence. Changing the digit vector requires increasing at least one digit and decreasing another. Advancing the disclosed values along their chains alone cannot yield the honest openings for a different vector. A concrete classical or quantum forgery bound must also cover digest collisions, alternative paths to the same endpoint, truncated commitments, and composition across keys and generations. The abstract Lean model covers selected encoding, chain, and state-transition properties. [Lean model](research/stateful_auth/lean/RotWots128.lean) · [Constant-sum Winternitz encoding](https://eprint.iacr.org/2023/850)
+The fixed sum has a useful consequence. Changing the digit vector requires increasing at least one digit and decreasing another. Advancing the disclosed values along their chains alone cannot yield the honest openings for a different vector.
 
-## SirWOTS-128 v2 implementation
+### What the security analysis establishes
 
-Rust and C++ use the same 32-byte context ID, 52-byte chain input, 152-byte challenge, and four-chain grouped decoder. The shared vector covers the 498-byte authorization, expected root, challenge digest, and all 29 chain positions. The C++ test verifies the Rust signature with both scalar and AVX-512 paths and rejects a modified opening. [Wire specification](research/sirwots_v1/SPEC_V1.md) · [Signed vector](research/sirwots_v1/test_vector_v1.h)
+The Lean model proves soundness and injectivity for its mathematical grouped decoder and checks that the parameter set has capacity for at least 2¹²⁸ ranks. For an honest signature and a second accepted opening, its abstract verifier theorem identifies four possibilities: equal challenge ranks, distinct endpoint vectors with the same root, a preimage at an addressed chain step, or distinct inputs that merge at a later step. This is a deterministic statement. A forgery probability requires a bound on each case. [Lean definitions and theorems](research/stateful_auth/lean/RotWots128.lean)
+
+The proposed classical random-oracle analysis covers the chain component when the codewords differ and the endpoints agree. Independent verification of that argument, bounds for the challenge and truncated root, and composition across wallets and generations remain open. Quantum random-oracle security and correspondence between the compiled verifiers and the Lean model also remain open. The shared Rust/C++ vector tests implementation agreement on a specific input. [Signed test vector](research/sirwots_v1/test_vector_v1.h)
+
+## Current implementation and wire format
+
+Rust and C++ implement the frozen SirWOTS-128 v1 wire format. Each chain step hashes the full 32-byte context ID, a two-byte chain index, a two-byte step index, and a 16-byte node. The 52-byte input fits in one padded SHA-256 block. A four-chain grouped decoder maps the 128-bit digest of the 152-byte challenge to chain distances. The shared vector covers the 498-byte authorization, expected root, challenge digest, and all 29 chain positions. The C++ test verifies the Rust signature with both scalar and AVX-512 paths and rejects a modified opening. [Wire specification](research/sirwots_v1/SPEC_V1.md) · [Signed vector](research/sirwots_v1/test_vector_v1.h)
 
 ### Ryzen 7 9700X benchmark
 
-On December 9, 2026, the v2 AVX-512 verifier averaged **4.04 µs per signature** for single-signature calls on one Ryzen 7 9700X core. At a batch size of 128, it reached **299,469 verifications/core/s** (3.34 µs per signature).
+On December 9, 2026, the AVX-512 verifier reached **251,785 verifications/core/s** for individual authorizations (3.97 µs each). At a batch size of 128, it reached **299,189 verifications/core/s** (3.34 µs per signature).
 
 | Batch size | Verifications/core/s | µs/signature | Throughput range across runs, verifications/core/s |
 |---:|---:|---:|---:|
-| 1 | 247,519 | 4.04 | 247,470–248,528 |
-| 2 | 236,352 | 4.23 | 236,136–236,463 |
-| 4 | 258,212 | 3.87 | 257,918–258,797 |
-| 8 | 267,065 | 3.74 | 266,897–267,368 |
-| 16 | 290,678 | 3.44 | 290,425–290,972 |
-| 32 | 297,113 | 3.37 | 296,895–297,331 |
-| 64 | 297,977 | 3.36 | 297,895–298,314 |
-| 128 | 299,469 | 3.34 | 299,253–299,560 |
+| 1 | 251,785 | 3.97 | 251,599–252,106 |
+| 2 | 235,370 | 4.25 | 235,339–236,482 |
+| 4 | 257,992 | 3.88 | 257,827–258,197 |
+| 8 | 266,505 | 3.75 | 266,496–266,695 |
+| 16 | 289,042 | 3.46 | 288,679–289,158 |
+| 32 | 296,551 | 3.37 | 296,136–296,821 |
+| 64 | 297,668 | 3.36 | 297,661–298,185 |
+| 128 | 299,189 | 3.34 | 298,820–299,220 |
 
-The benchmark used GCC 15.2.0 and ran three times on Linux CPU 0 with the performance governor. SMT was enabled with sibling CPU 8. The table gives the median of the three run averages and the observed throughput range. Each process verified all 128 in-memory fixtures before timing, then measured `max(80, 4096 / B)` batches at each batch size `B`. [Raw output and source hashes](benchmarks/zen5-9700x/v1-native.log)
+The benchmark used GCC 15.2.0 and ran three times on Linux CPU 0 with the performance governor. SMT was enabled with sibling CPU 8. The table gives the median of the three run averages and the observed throughput range. Each process verified all 128 in-memory fixtures before timing, then measured `max(80, 4096 / B)` batches at each batch size `B`. [Rerun output and source hashes](benchmarks/zen5-9700x/v1-native-rerun.log)
 
 To reproduce on a Linux x86-64 host with AVX-512, GCC with C++20 support, and CPU 0 available to the process, run from the repository root:
 
@@ -58,9 +64,9 @@ for run in 1 2 3; do taskset -c 0 ./test_sirwots_v1_interop --backend=avx512; do
 
 ## Solana
 
-The Rust crate models a program-derived account (PDA) wallet with up to 16 signing lanes. An accepted action rotates its lane and authorizes execution within a spending limit. After expiry, the same authorization can retire the lane without executing the payment. Integration requires an SBF entrypoint, account validation and serialization, and binding the signed action hash and amount to the actual cross-program invocation. [Wallet](research/sirwots_solana_wallet/src/wallet.rs)
+The Rust crate models a program-derived account (PDA) wallet with up to 16 signing lanes and one shared 32-byte recovery root. The proposed integration verifies authorizations in the wallet program and leaves Solana’s base transaction signature verification unchanged. An accepted action rotates its lane and authorizes execution within a spending limit. After expiry, the same authorization can retire the lane without executing the payment. Integration requires an SBF entrypoint, account validation and serialization, and binding the signed action hash and amount to the actual cross-program invocation. [Wallet](research/sirwots_solana_wallet/src/wallet.rs)
 
-The v2 host meter recorded **305 SHA-256 calls**, **16,416 input bytes** and **34,133 modeled hash-syscall CUs**. These comprise one 152-byte challenge, one 64-byte context, 302 chain inputs of 52 bytes, and one 496-byte endpoint commitment. Full transaction CU, including decoding, state handling and CPI, requires an on-chain or SBF runtime measurement. [Meter and five-test run](benchmarks/zen5-9700x/v1-rust.log)
+The Rust host meter recorded **305 SHA-256 calls**, **16,416 input bytes** and **34,133 modeled hash-syscall CUs**. These comprise one 152-byte challenge, one 64-byte context, 302 chain inputs of 52 bytes, and one 496-byte endpoint commitment. The decoder’s main lookup table contains 7 × 303 unsigned 128-bit entries (33,936 bytes). Full transaction CU, including decoding, state handling and CPI, requires an on-chain or SBF runtime measurement. [Meter and five-test run](benchmarks/zen5-9700x/v1-rust.log)
 
 On the 9700X, Rust 1.93.1 passed the no-default-features check and all five release integration tests. The vector export reproduced the checked-in header byte for byte. To rerun from the repository root:
 
@@ -74,7 +80,7 @@ cargo test --release -- --nocapture
 
 ## Repository guide
 
-- [v2 native verifier and interop benchmark](research/sirwots_v1) contains the current C++ implementation, specification and Rust vector.
+- [Native verifier and interop benchmark](research/sirwots_v1) contains the current C++ implementation, specification and Rust vector.
 - [Lean 4.19 model](research/stateful_auth/lean) builds with `lake build` from that directory.
 - [Solana wallet prototype](research/sirwots_solana_wallet) contains the Rust signer, verifier and lifecycle tests.
 - [CUDA prover](cuda), [Grøstl signature experiments](grostl_sig_v2), and [renewable-slot experiments](research/renewable_slots) preserve related research. The 498-byte verifier runs independently of these components.

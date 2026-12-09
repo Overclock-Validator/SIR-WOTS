@@ -1,0 +1,70 @@
+Wed Dec  9 19:08:50 UTC 2026
+Model name:                              AMD Ryzen 7 9700X 8-Core Processor
+Thread(s) per core:                      2
+0,8
+performance
+Cpus_allowed_list:	0
+g++ (Ubuntu 15.2.0-16ubuntu1) 15.2.0
+0944506faaf3ac7e24e30e760df654e55dbe3072c676dd322d34258250074b12  test_vector_v1.h
+669259db6b4bf71142248e250ed936635f7d7dcd2dc0b071742e0fe5f2db51a7  test_sirwots_v1_interop.cpp
+b2c0515c7f561c074827a95e376136f9b4de9ec5ae10344f2588e43561334866  sirwots_v1.hpp
+c18af74baa2fc0d291443cbd91fab986d47430b8fa5e754f8c6b9f8ae670afc8  ../stateful_auth/rotwots_fast.hpp
+c663d9fb03849a2a42143a3a201eeaf5883a1cc44ce685830c0040919aaccae7  ../stateful_auth/rotwots_sha256.hpp
+37603a5a1be05d1989556b4fdd8cb25bcaab4090a953f96be0afdb6e9f427f4c  test_sirwots_v1_interop
+Run 1
+[PASS] Decoder vector 0011..eeff -> [0, 0, 2, 2, ...] (sum=302)
+[PASS] Full 32-byte (256-bit) ctx_id matches Rust bit-for-bit
+[PASS] 16-byte challenge digest & all 29 digits match Rust bit-for-bit
+[PASS] Rust-signed 498-byte AUTH_498 verified bit-for-bit in C++ (AVX-512 (16-way vpternlogd, IV_g) + Scalar), tamper rejected!
+
+=== SirWOTS-128 v1 Batch Sweep (32 B ctx_id | 52 B step | 498 B auth | AVX-512 (16-way vpternlogd, IV_g) | 1-core) ===
+| Batch |   us / sig |  us / batch |     1-core rate |  vs B=1 |
+|-------|------------|-------------|-----------------|---------|
+|     1 |     3.97us |       4.0us |     252106 /c/s |   1.00x |
+|     2 |     4.23us |       8.5us |     236482 /c/s |   0.94x |
+|     4 |     3.87us |      15.5us |     258197 /c/s |   1.02x |
+|     8 |     3.75us |      30.0us |     266695 /c/s |   1.06x |
+|    16 |     3.46us |      55.3us |     289158 /c/s |   1.15x |
+|    32 |     3.37us |     107.9us |     296551 /c/s |   1.18x |
+|    64 |     3.35us |     214.6us |     298185 /c/s |   1.18x |
+|   128 |     3.34us |     427.8us |     299220 /c/s |   1.19x |
+
+ALL SIRWOTS-128 v1 INTEROP & BENCHMARK GATES PASSED!
+Run 2
+[PASS] Decoder vector 0011..eeff -> [0, 0, 2, 2, ...] (sum=302)
+[PASS] Full 32-byte (256-bit) ctx_id matches Rust bit-for-bit
+[PASS] 16-byte challenge digest & all 29 digits match Rust bit-for-bit
+[PASS] Rust-signed 498-byte AUTH_498 verified bit-for-bit in C++ (AVX-512 (16-way vpternlogd, IV_g) + Scalar), tamper rejected!
+
+=== SirWOTS-128 v1 Batch Sweep (32 B ctx_id | 52 B step | 498 B auth | AVX-512 (16-way vpternlogd, IV_g) | 1-core) ===
+| Batch |   us / sig |  us / batch |     1-core rate |  vs B=1 |
+|-------|------------|-------------|-----------------|---------|
+|     1 |     3.97us |       4.0us |     251785 /c/s |   1.00x |
+|     2 |     4.25us |       8.5us |     235370 /c/s |   0.93x |
+|     4 |     3.88us |      15.5us |     257992 /c/s |   1.02x |
+|     8 |     3.75us |      30.0us |     266505 /c/s |   1.06x |
+|    16 |     3.46us |      55.4us |     288679 /c/s |   1.15x |
+|    32 |     3.37us |     107.8us |     296821 /c/s |   1.18x |
+|    64 |     3.36us |     215.0us |     297661 /c/s |   1.18x |
+|   128 |     3.35us |     428.4us |     298820 /c/s |   1.19x |
+
+ALL SIRWOTS-128 v1 INTEROP & BENCHMARK GATES PASSED!
+Run 3
+[PASS] Decoder vector 0011..eeff -> [0, 0, 2, 2, ...] (sum=302)
+[PASS] Full 32-byte (256-bit) ctx_id matches Rust bit-for-bit
+[PASS] 16-byte challenge digest & all 29 digits match Rust bit-for-bit
+[PASS] Rust-signed 498-byte AUTH_498 verified bit-for-bit in C++ (AVX-512 (16-way vpternlogd, IV_g) + Scalar), tamper rejected!
+
+=== SirWOTS-128 v1 Batch Sweep (32 B ctx_id | 52 B step | 498 B auth | AVX-512 (16-way vpternlogd, IV_g) | 1-core) ===
+| Batch |   us / sig |  us / batch |     1-core rate |  vs B=1 |
+|-------|------------|-------------|-----------------|---------|
+|     1 |     3.97us |       4.0us |     251599 /c/s |   1.00x |
+|     2 |     4.25us |       8.5us |     235339 /c/s |   0.94x |
+|     4 |     3.88us |      15.5us |     257827 /c/s |   1.02x |
+|     8 |     3.75us |      30.0us |     266496 /c/s |   1.06x |
+|    16 |     3.46us |      55.4us |     289042 /c/s |   1.15x |
+|    32 |     3.38us |     108.1us |     296136 /c/s |   1.18x |
+|    64 |     3.36us |     215.0us |     297668 /c/s |   1.18x |
+|   128 |     3.34us |     427.8us |     299189 /c/s |   1.19x |
+
+ALL SIRWOTS-128 v1 INTEROP & BENCHMARK GATES PASSED!
