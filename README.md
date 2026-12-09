@@ -27,38 +27,42 @@ Each chain has 25 steps. The verifier maps a 128-bit challenge to 29 digits betw
 
 The fixed sum has a useful consequence. Changing the digit vector requires increasing at least one digit and decreasing another. Advancing the disclosed values along their chains alone cannot yield the honest openings for a different vector. A concrete classical or quantum forgery bound must also cover digest collisions, alternative paths to the same endpoint, truncated commitments, and composition across keys and generations. The abstract Lean model covers selected encoding, chain, and state-transition properties. [Lean model](research/stateful_auth/lean/RotWots128.lean) · [Constant-sum Winternitz encoding](https://eprint.iacr.org/2023/850)
 
-## Native verifier and Zen 5 benchmark
+## SirWOTS-128 v1
 
-The C++ harness measures CPU verification of synthetic signatures with the lane state already in memory. It groups independent chains for SIMD execution and supports AVX-512, SHA-NI and AVX2 chain backends. Build on the intended Linux x86-64 host with a C++20 GCC toolchain, OpenSSL development files, and util-linux. Check CPU 0 is in the process affinity mask and the processor supports all three instruction sets before running.
+Rust and C++ use the same 32-byte context ID, 52-byte chain input, 152-byte challenge, and four-chain grouped decoder. The shared vector covers the 498-byte authorization, expected root, challenge digest, and all 29 chain positions. The C++ test verifies the Rust signature with both scalar and AVX-512 paths and rejects a modified opening. [v1 specification](research/sirwots_v1/SPEC_V1.md) · [Signed vector](research/sirwots_v1/test_vector_v1.h)
+
+### Ryzen 7 9700X benchmark
+
+On December 9, 2026, the v1 AVX-512 verifier reached **381,147 verifications/core/s at B=128** and **184,239 at B=1**. The earlier verifier was faster at batches of 1–8. The crossover at B=16 held in all three passes. At that size v1 reached 291,736 verifications/core/s, up 7.9% from the earlier three-run median.
+
+| Batch | Pre-v1 verifications/core/s | Pre-v1 µs/sig | v1 verifications/core/s | v1 µs/sig | v1 range, verifications/core/s | Change |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 207,378 | 4.82 | 184,239 | 5.43 | 183,960–184,797 | -11.2% |
+| 2 | 250,506 | 3.99 | 176,540 | 5.66 | 176,302–177,021 | -29.5% |
+| 4 | 261,446 | 3.82 | 188,686 | 5.30 | 188,396–189,010 | -27.8% |
+| 8 | 263,044 | 3.80 | 192,991 | 5.18 | 192,446–193,091 | -26.6% |
+| 16 | 270,437 | 3.70 | 291,736 | 3.43 | 291,141–291,742 | +7.9% |
+| 32 | 270,602 | 3.70 | 318,772 | 3.14 | 318,607–319,450 | +17.8% |
+| 64 | 271,116 | 3.69 | 356,951 | 2.80 | 356,358–357,616 | +31.7% |
+| 128 | 270,461 | 3.70 | 381,147 | 2.62 | 380,430–381,363 | +40.9% |
+
+Both sweeps used GCC 15.2.0, Linux CPU 0, the performance governor, and deterministic fixtures already in memory. SMT was enabled with sibling CPU 8. Each value is the median of three process means. The range spans the three v1 rates. Each v1 process verified all 128 fixtures before timing, then timed `max(80, 4096 / B)` batches per row. Pre-v1 used `max(40, 2048 / B)`. The implementations use different transcripts and decoders. The v1 harness enables 16-way challenge, context and root hashing at B≥16. The measurements cover the whole verification path, so they cannot isolate any individual optimization. [v1 raw output and source hashes](benchmarks/zen5-9700x/v1-native.log) · [Pre-v1 raw output](benchmarks/zen5-9700x/native.log)
+
+To reproduce on a Linux x86-64 host with AVX-512, GCC with C++20 support, and CPU 0 available to the process, run from the repository root:
 
 ```sh
-cd research/stateful_auth
-lscpu | grep -E 'Model name|CPU\(s\)|Flags' | head -n 5
-g++ -O3 -std=c++20 -march=native -mtune=native bench_sirwots_turbo.cpp -lcrypto -o bench_sirwots_turbo
-taskset -c 0 ./bench_sirwots_turbo --backend=avx512
-taskset -c 0 ./bench_sirwots_turbo --backend=shani
-taskset -c 0 ./bench_sirwots_turbo --backend=avx2
+cd research/sirwots_v1
+g++ -O3 -std=c++20 -march=native -mtune=native test_sirwots_v1_interop.cpp -o test_sirwots_v1_interop
+for run in 1 2 3; do taskset -c 0 ./test_sirwots_v1_interop --backend=avx512; done
 ```
-
-Read the two output tables separately. The first reports isolated p50 for a repeated signature and a repeated-input batch throughput. The second sweeps powers of two from 1 through 128 for the 498-byte profile using distinct, deterministically generated fixtures within each batch. It checks all 16 bytes of each resulting root and reports average time per signature, whole-batch time and verifications per second. CPU affinity pins one logical CPU. Its SMT sibling may still be active. Fixture key generation serves benchmarking purposes only. [Benchmark source](research/stateful_auth/bench_sirwots_turbo.cpp)
-
-### Ryzen 7 9700X results
-
-On December 9, 2026, all three backends passed the benchmark’s verification checks in three processes each. The binary was built with GCC 15.2.0 using the flags above. Every benchmark process was pinned to Linux CPU 0 with the performance governor. SMT was enabled (sibling CPU 8). Backend order rotated across passes. The table reports the median of three process summaries for the 498-byte profile.
-
-| Chain backend | Isolated p50, µs | Sweep B=1, µs/sig | B=8, µs/sig | B=16, µs/sig | B=32, µs/sig | B=16 verifications/s |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| AVX-512 | 4.59 | 4.82 | 3.80 | 3.70 | 3.70 | 270,437 |
-| SHA-NI | 6.90 | 6.82 | 6.71 | 6.75 | 6.76 | 148,151 |
-| AVX2 | 8.39 | 8.47 | 8.06 | 8.04 | 8.01 | 124,451 |
-
-At B=16, AVX-512 processed a whole batch in about 59 µs and ranged from 270,076 to 272,073 verifications/s across the runs. The batch sweep times include challenge hashing, decoding, chain scheduling, endpoint reconstruction and checking each root. They exclude fixture generation and ledger access. The isolated p50 uses 1,000 calls per process. The sweep repeats each batch size `max(40, 2048 / B)` times. These measurements cover the native C++ transcript described below. [Raw output for every batch size, CPU flags, compiler and source hashes](benchmarks/zen5-9700x/native.log)
 
 ## Solana
 
-The Rust crate models a program-derived account (PDA) wallet with up to 16 signing lanes. A valid action can rotate its lane and authorize an execution within the spending limit. After expiry, resubmitting the same authorization can rotate the lane without executing the payment. The crate includes a host signer, a fixed-size wire decoder, and a verifier targeting the existing `sol_sha256` syscall. Deployment still requires a Solana program entrypoint, account validation and serialization, and binding the authorized action to the actual cross-program invocation. Recovery currently accepts a caller-supplied boolean. The signer’s one-time-use journal lives in process memory and requires durable reservation and retry handling before use with assets. [Wallet](research/sirwots_solana_wallet/src/wallet.rs) · [Signer](research/sirwots_solana_wallet/src/signer.rs)
+The Rust crate models a program-derived account (PDA) wallet with up to 16 signing lanes. An accepted action rotates its lane and authorizes execution within a spending limit. After expiry, the same authorization can retire the lane without executing the payment. Integration requires an SBF entrypoint, account validation and serialization, and binding the signed action hash and amount to the actual cross-program invocation. [Wallet](research/sirwots_solana_wallet/src/wallet.rs)
 
-The host lifecycle test recorded **305 hash calls**, **11,576 input bytes**, and **31,713 modeled hash-syscall CUs**. It hashes a 160-byte challenge, a 64-byte context, 302 contiguous 36-byte chain inputs, and a 480-byte root input. Full transaction CU, including decoding, state handling and CPI, requires an SBF runtime measurement. Native CPU timings and modeled syscall CUs describe different operations. [Host meter](research/sirwots_solana_wallet/src/sha256.rs) · [Lifecycle tests](research/sirwots_solana_wallet/tests/integration_test.rs)
+The v1 host meter recorded **305 SHA-256 calls**, **16,416 input bytes** and **34,133 modeled hash-syscall CUs**. These comprise one 152-byte challenge, one 64-byte context, 302 chain inputs of 52 bytes, and one 496-byte endpoint commitment. Full transaction CU, including decoding, state handling and CPI, requires an on-chain or SBF runtime measurement. [Meter and five-test run](benchmarks/zen5-9700x/v1-rust.log)
+
+On the 9700X, Rust 1.93.1 passed the no-default-features check and all five release integration tests. The vector export reproduced the checked-in header byte for byte. To rerun from the repository root:
 
 ```sh
 cd research/sirwots_solana_wallet
@@ -66,15 +70,12 @@ cargo check --no-default-features
 cargo test --release -- --nocapture
 ```
 
-### Relationship to the native format
-
-The Rust wallet compresses the context to a 16-byte ID, includes an explicit amount in its challenge and decodes groups of four digits. The C++ benchmark precomputes the SHA-256 state after a full 64-byte context, uses a different challenge layout and decodes pairs. Both exercise the 29/25/302 parameters. A shared wire specification and signed cross-language vectors are still needed for interoperability.
-
-A proposed shared format would use a 24-byte context ID, two 2-byte indices and a 16-byte node. That 44-byte chain input fits in a single padded SHA-256 block. A 192-bit ID has a generic birthday-collision scale of about 2⁹⁶ under ideal hashing. This proposal awaits implementation, benchmarks and security analysis.
+**Wallet security status.** The file journal supports restart and exact retry. Its atomic file replacement still needs coordination between independent signing processes. The example cold-secret recovery proof discloses its secret on use. A deployed wallet needs an appropriate recovery signature verifier and enforcement of the signed action’s binding to execution. [Signer and journal](research/sirwots_solana_wallet/src/signer.rs) · [Recovery interface and prototype](research/sirwots_solana_wallet/src/wallet.rs)
 
 ## Repository guide
 
-- [Native verification and parameter experiments](research/stateful_auth) contains the C++ benchmark, hash implementations and encoding tradeoff analysis.
+- [v1 native verifier and interop benchmark](research/sirwots_v1) contains the current C++ implementation, specification and Rust vector.
+- [Pre-v1 native verification and parameter experiments](research/stateful_auth) contains the C++ benchmark, hash implementations and encoding tradeoff analysis.
 - [Lean 4.19 model](research/stateful_auth/lean) builds with `lake build` from that directory.
 - [Solana wallet prototype](research/sirwots_solana_wallet) contains the Rust signer, verifier and lifecycle tests.
 - [CUDA prover](cuda), [Grøstl signature experiments](grostl_sig_v2), and [renewable-slot experiments](research/renewable_slots) preserve related research. The 498-byte verifier runs independently of these components.

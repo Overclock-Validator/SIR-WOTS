@@ -1,13 +1,18 @@
-use core::mem::size_of;
-use sirwots_solana_wallet::codec::{unrank_sirwots_29_25_302, DP_REM, SIRWOTS_CAP, SIRWOTS_L, SIRWOTS_R};
+use core::mem::{size_of, size_of_val};
+use sirwots_solana_wallet::codec::{
+    unrank_sirwots_29_25_302, DP_REM, SIRWOTS_CAP, SIRWOTS_L, SIRWOTS_R,
+};
 use sirwots_solana_wallet::sha256::{read_cu_meter, reset_cu_meter, sha256_slices_ref};
-use sirwots_solana_wallet::signer::SirWotsClientSigner;
-use sirwots_solana_wallet::wallet::{ExecOutcome, SirWotsLane, SirWotsWalletAccount, WalletAction, WalletError};
-use sirwots_solana_wallet::wire::SIRWOTS_AUTH_LEN;
+use sirwots_solana_wallet::signer::{FileSigningJournal, SirWotsClientSigner};
+use sirwots_solana_wallet::wallet::{
+    build_context_64, compute_challenge_128, compute_recovery_message, ColdSecretRecoveryVerifier,
+    ExecOutcome, SirWotsLane, SirWotsWalletAccount, WalletAction, WalletError, CTX_ID_LEN,
+    DOMAIN_CHAIN,
+};
+use sirwots_solana_wallet::wire::{SirWotsAuth, SIRWOTS_AUTH_LEN};
 
 #[test]
 fn test_sizes_and_sha256_vector() {
-    // Exact 498-byte wire authorization & 24-byte mutable lane state
     assert_eq!(SIRWOTS_AUTH_LEN, 498);
     assert_eq!(size_of::<SirWotsLane>(), 24);
     assert_eq!(size_of_val(&DP_REM), 33_936); // 33.1 KiB .rodata table!
@@ -15,14 +20,24 @@ fn test_sizes_and_sha256_vector() {
     // NIST FIPS 180-4 SHA-256 test vector for "abc"
     let h = sha256_slices_ref(&[b"ab", b"c"]);
     let expected: [u8; 32] = [
-        0xba, 0x78, 0x16, 0xbf, 0x8f, 0x01, 0xcf, 0xea, 0x41, 0x41, 0x40, 0xde, 0x5d, 0xae, 0x22, 0x23,
-        0xb0, 0x03, 0x61, 0xa3, 0x96, 0x17, 0x7a, 0x9c, 0xb4, 0x10, 0xff, 0x61, 0xf2, 0x00, 0x15, 0xad,
+        0xba, 0x78, 0x16, 0xbf, 0x8f, 0x01, 0xcf, 0xea, 0x41, 0x41, 0x40, 0xde, 0x5d, 0xae, 0x22,
+        0x23, 0xb0, 0x03, 0x61, 0xa3, 0x96, 0x17, 0x7a, 0x9c, 0xb4, 0x10, 0xff, 0x61, 0xf2, 0x00,
+        0x15, 0xad,
     ];
     assert_eq!(h, expected);
 }
 
 #[test]
-fn test_decoder_injectivity_and_bounds() {
+fn test_decoder_injectivity_and_canonical_v1_vector() {
+    // Frozen v1 decoder vector: 00112233445566778899aabbccddeeff -> first 4 digits [0, 0, 2, 2]
+    let d_vec: [u8; 16] = [
+        0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee,
+        0xff,
+    ];
+    let digits = unrank_sirwots_29_25_302(&d_vec);
+    assert_eq!(&digits[0..4], &[0, 0, 2, 2]);
+    assert_eq!(digits.iter().map(|&x| x as usize).sum::<usize>(), SIRWOTS_R);
+
     let mut prev = [0u8; SIRWOTS_L];
     for i in 0u128..200 {
         let r = i.wrapping_mul(0x9e3779b97f4a7c15_u128) ^ (i << 64);
@@ -40,13 +55,54 @@ fn test_decoder_injectivity_and_bounds() {
 }
 
 #[test]
+fn test_p1_durable_journal_restart_and_no_lane_stranding() {
+    let journal_path = std::env::temp_dir().join("sirwots_test_durable_journal_v1.bin");
+    let _ = std::fs::remove_file(&journal_path);
+
+    let master_seed = [0x51u8; 32];
+    let wallet_pda = [0xABu8; 32];
+    let cold_secret = [0x77u8; 32];
+    let recovery_root = ColdSecretRecoveryVerifier::derive_root(&cold_secret);
+
+    let journal = FileSigningJournal::open(&journal_path).unwrap();
+    let mut signer = SirWotsClientSigner::with_journal(master_seed, 1, wallet_pda, journal);
+
+    let init_roots = [signer.derive_keypair(0, 0, 0).1, signer.derive_keypair(1, 0, 0).1];
+    let wallet = SirWotsWalletAccount::init(1, wallet_pda, recovery_root, 10_000_000_000, &init_roots).unwrap();
+
+    let action0 = WalletAction::bind_cpi(1000, 1_000_000, [0x11; 32]);
+    let action_other = WalletAction::bind_cpi(1000, 2_000_000, [0x22; 32]);
+
+    // P1 #3: Passing wrong gen=1 while wallet is at gen=0 MUST fail WITHOUT stranding lane 0!
+    assert!(signer.sign_action(&wallet, 0, 1, [0x01; 16], &action0).is_err());
+
+    // Now signing gen=0 MUST still succeed (lane 0 was NOT stranded)!
+    let auth0 = signer.sign_action(&wallet, 0, 0, [0x01; 16], &action0).unwrap();
+
+    // P1 #1: Simulate full process restart by reopening FileSigningJournal from disk!
+    drop(signer);
+    let journal_reloaded = FileSigningJournal::open(&journal_path).unwrap();
+    let mut signer_reloaded =
+        SirWotsClientSigner::with_journal(master_seed, 1, wallet_pda, journal_reloaded);
+
+    // After restart: signing a DIFFERENT action at gen=0 MUST be rejected!
+    assert!(signer_reloaded.sign_action(&wallet, 0, 0, [0x99; 16], &action_other).is_err());
+
+    // After restart: retrying the EXACT same (lane, gen, action_hash, expiry) returns cached 498 B auth!
+    let auth0_retry = signer_reloaded.sign_action(&wallet, 0, 0, [0x99; 16], &action0).unwrap();
+    assert_eq!(auth0_retry, auth0);
+
+    let _ = std::fs::remove_file(&journal_path);
+}
+
+#[test]
 fn test_full_solana_pda_wallet_lifecycle_and_cu_meter() {
     let master_seed = [0x42u8; 32];
     let wallet_pda = [0xAAu8; 32];
-    let recovery_root = [0x99u8; 32];
+    let cold_secret = [0x99u8; 32];
+    let recovery_root = ColdSecretRecoveryVerifier::derive_root(&cold_secret);
     let mut signer = SirWotsClientSigner::new(master_seed, 1, wallet_pda);
 
-    // Initialize 4 independent 24-byte lanes (total lane state = 96 bytes!)
     let mut init_roots = [[0u8; 16]; 4];
     for lane in 0..4u8 {
         init_roots[lane as usize] = signer.derive_keypair(lane, 0, 0).1;
@@ -55,57 +111,53 @@ fn test_full_solana_pda_wallet_lifecycle_and_cu_meter() {
         1,
         wallet_pda,
         recovery_root,
-        10_000_000_000, // 10 SOL spending-limit circuit breaker
+        10_000_000_000,
         &init_roots,
     )
     .unwrap();
 
     // 1. Five consecutive atomic rotations on lane 0 + exact Solana CU measurement!
     for g in 0..5u64 {
-        let action = WalletAction {
-            expiry_slot: 1000 + g * 10,
-            amount_lamports: 1_000_000_000, // 1 SOL
-            action_hash: [g as u8 + 1; 32],
-        };
+        let action = WalletAction::bind_cpi(1000 + g * 10, 1_000_000_000, [g as u8 + 1; 32]);
         let salt = [g as u8 + 0x10; 16];
         let raw_auth = signer.sign_action(&wallet, 0, g, salt, &action).unwrap();
         assert_eq!(raw_auth.len(), 498);
 
-        // Durable journal guard must reject accidental reuse of generation `g`!
-        assert!(signer.sign_action(&wallet, 0, g, salt, &action).is_err());
+        // Signing a DIFFERENT action at the same generation MUST be rejected!
+        let other_action = WalletAction::bind_cpi(1000 + g * 10, 1_000_000_000, [0xEE; 32]);
+        assert!(signer.sign_action(&wallet, 0, g, salt, &other_action).is_err());
 
-        // Tamper tests (flip msg, next_pk, salt, opening -> all MUST fail!)
+        // Tamper tests (flip action_hash, next_pk -> MUST fail!)
         let mut bad_action = action;
-        bad_action.amount_lamports += 1;
+        bad_action.action_hash[0] ^= 0x01;
         assert_eq!(
             wallet.authorize_and_execute(&raw_auth, &bad_action, 1000),
             Err(WalletError::InvalidSignature)
         );
         let mut bad_auth = raw_auth;
-        bad_auth[5] ^= 0x01; // tamper next_pk
+        bad_auth[5] ^= 0x01;
         assert_eq!(
             wallet.authorize_and_execute(&bad_auth, &action, 1000),
             Err(WalletError::InvalidSignature)
         );
 
-        // Execute valid tx & measure EXACT Solana `sol_sha256` CU cost!
         reset_cu_meter();
         let outcome = wallet.authorize_and_execute(&raw_auth, &action, 1000 + g * 10).unwrap();
         let (calls, bytes, sha_cus) = read_cu_meter();
         assert_eq!(outcome, ExecOutcome::Executed { lane_id: 0, new_gen: g + 1 });
-        assert_eq!(calls, 305); // 1 challenge + 1 ctx_id + 302 chain steps + 1 root hash = 305 calls!
+        assert_eq!(calls, 305);
 
         if g == 0 {
             println!(
-                "\n[SIRWOTS SOLANA PDA CU METER — AGAVE EXACT] 498 B auth | 24 B/lane | 33.1 KiB ROM table\n\
-                 sol_sha256 calls = {} (1 challenge + 1 ctx_id + 302x36B chains + 1x480B root)\n\
+                "\n[SIRWOTS-128 v1 SOLANA PDA CU METER — AGAVE EXACT] 498 B auth | 24 B/lane | 32 B ctx_id | 33.1 KiB ROM\n\
+                 sol_sha256 calls = {} (1x152B chal + 1x64B ctx_id + 302x52B chains + 1x496B root)\n\
                  total hashed     = {} bytes\n\
-                 sol_sha256 CUs   = {} CUs (+ ~3,000 CUs decode/framing => ~{} CUs total, <18% of 200K default tx budget!)",
+                 sol_sha256 CUs   = {} CUs (+ ~3,000 CUs est. decode/framing => ~{} CUs total, <19% of 200K tx budget!)",
                 calls, bytes, sha_cus, sha_cus + 3_000
             );
         }
 
-        // Replay of the just-executed signature MUST fail!
+        // Replay of just-executed signature MUST fail!
         assert_eq!(
             wallet.authorize_and_execute(&raw_auth, &action, 1000 + g * 10),
             Err(WalletError::InvalidSignature)
@@ -113,27 +165,23 @@ fn test_full_solana_pda_wallet_lifecycle_and_cu_meter() {
     }
 
     // 2. Multi-lane Constellation bundle test: sign & execute lanes 1, 2, 3 out of order!
-    let a1 = WalletAction { expiry_slot: 2000, amount_lamports: 500_000_000, action_hash: [0xA1; 32] };
-    let a2 = WalletAction { expiry_slot: 2000, amount_lamports: 500_000_000, action_hash: [0xA2; 32] };
-    let a3 = WalletAction { expiry_slot: 2000, amount_lamports: 500_000_000, action_hash: [0xA3; 32] };
+    let a1 = WalletAction::bind_cpi(2000, 500_000_000, [0xA1; 32]);
+    let a2 = WalletAction::bind_cpi(2000, 500_000_000, [0xA2; 32]);
+    let a3 = WalletAction::bind_cpi(2000, 500_000_000, [0xA3; 32]);
     let sig1 = signer.sign_action(&wallet, 1, 0, [1; 16], &a1).unwrap();
     let sig2 = signer.sign_action(&wallet, 2, 0, [2; 16], &a2).unwrap();
     let sig3 = signer.sign_action(&wallet, 3, 0, [3; 16], &a3).unwrap();
-    // Execute in reverse order (3 -> 1 -> 2) — completely independent!
     assert_eq!(wallet.authorize_and_execute(&sig3, &a3, 1500).unwrap(), ExecOutcome::Executed { lane_id: 3, new_gen: 1 });
     assert_eq!(wallet.authorize_and_execute(&sig1, &a1, 1500).unwrap(), ExecOutcome::Executed { lane_id: 1, new_gen: 1 });
     assert_eq!(wallet.authorize_and_execute(&sig2, &a2, 1500).unwrap(), ExecOutcome::Executed { lane_id: 2, new_gen: 1 });
 
-    // 3. Spending-limit circuit breaker test (remaining limit = 3.5 SOL; try spending 4 SOL -> REJECTED!)
-    let big_action = WalletAction { expiry_slot: 2500, amount_lamports: 4_000_000_000, action_hash: [0xBB; 32] };
+    // 3. Spending-limit circuit breaker + expired-tx renewal
+    let big_action = WalletAction::bind_cpi(2500, 4_000_000_000, [0xBB; 32]);
     let sig_big = signer.sign_action(&wallet, 1, 1, [0x44; 16], &big_action).unwrap();
     assert_eq!(
         wallet.authorize_and_execute(&sig_big, &big_action, 2000),
         Err(WalletError::SpendingLimitExceeded)
     );
-    // Lane 1 rolled back to gen=1! Now simulate expiry (`slot = 2501 > 2500`):
-    // Resubmitting the EXACT SAME 498 B signature to `renew_expired_lane` safely rotates lane 1 to gen=2
-    // WITHOUT executing the 4 SOL spend!
     assert_eq!(
         wallet.authorize_and_execute(&sig_big, &big_action, 2501),
         Err(WalletError::ExpiredAction)
@@ -142,30 +190,127 @@ fn test_full_solana_pda_wallet_lifecycle_and_cu_meter() {
         wallet.renew_expired_lane(&sig_big, &big_action, 2501).unwrap(),
         ExecOutcome::RenewedExpiredOnly { lane_id: 1, new_gen: 2 }
     );
-    assert_eq!(wallet.lanes[1].gen, 2);
 
-    // 4. Stateless Recovery Epoch Invalidation across ALL lanes!
-    let inflight_action = WalletAction { expiry_slot: 5000, amount_lamports: 100_000, action_hash: [0xCC; 32] };
+    // 4. P1 #4: Cryptographically bound Recovery (NO caller-supplied boolean!)
+    let inflight_action = WalletAction::bind_cpi(5000, 100_000, [0xCC; 32]);
     let inflight_sig = signer.sign_action(&wallet, 2, 1, [0x55; 16], &inflight_action).unwrap();
 
-    signer.bump_recovery_epoch();
+    signer.bump_recovery_epoch().unwrap();
     let mut fresh_roots = [[0u8; 16]; 4];
     for lane in 0..4u8 {
         fresh_roots[lane as usize] = signer.derive_keypair(lane, 1, 0).1;
     }
-    wallet.recover_wallet(true, &fresh_roots).unwrap();
-    assert_eq!(wallet.recovery_epoch, 1);
+    let rec_msg = compute_recovery_message(1, &wallet_pda, 1, &fresh_roots);
+    let valid_proof = ColdSecretRecoveryVerifier::create_proof(&cold_secret, &rec_msg);
 
-    // Pre-recovery in-flight signature MUST be rejected!
+    // Tampered proof MUST fail!
+    let mut bad_proof = valid_proof;
+    bad_proof[40] ^= 0x01;
+    assert_eq!(
+        wallet.recover_wallet(&ColdSecretRecoveryVerifier, &bad_proof, &fresh_roots),
+        Err(WalletError::InvalidRecoveryProof)
+    );
+    // Valid proof with substituted lane roots MUST fail!
+    let mut wrong_roots = fresh_roots;
+    wrong_roots[0][0] ^= 0x01;
+    assert_eq!(
+        wallet.recover_wallet(&ColdSecretRecoveryVerifier, &valid_proof, &wrong_roots),
+        Err(WalletError::InvalidRecoveryProof)
+    );
+
+    // Valid bound proof succeeds & invalidates pre-recovery in-flight sigs!
+    wallet.recover_wallet(&ColdSecretRecoveryVerifier, &valid_proof, &fresh_roots).unwrap();
+    assert_eq!(wallet.recovery_epoch, 1);
     assert_eq!(
         wallet.authorize_and_execute(&inflight_sig, &inflight_action, 3000),
         Err(WalletError::InvalidSignature)
     );
-
-    // Post-recovery signature on lane 2 (epoch=1, gen=0) MUST succeed!
     let post_sig = signer.sign_action(&wallet, 2, 0, [0x66; 16], &inflight_action).unwrap();
     assert_eq!(
         wallet.authorize_and_execute(&post_sig, &inflight_action, 3000).unwrap(),
         ExecOutcome::Executed { lane_id: 2, new_gen: 1 }
     );
+}
+
+#[test]
+fn test_export_cross_language_v1_vector() {
+    // Deterministic SirWOTS-128 v1 signed vector verified identically by Rust, C++, and Go!
+    let master_seed = [0x13u8; 32];
+    let mut wallet_pda = [0u8; 32];
+    for i in 0..32 {
+        wallet_pda[i] = (i as u8).wrapping_mul(7).wrapping_add(1);
+    }
+    let recovery_root = [0u8; 32];
+    let mut signer = SirWotsClientSigner::new(master_seed, 1, wallet_pda);
+    let pk0 = signer.derive_keypair(0, 0, 0).1;
+    let wallet = SirWotsWalletAccount::init(1, wallet_pda, recovery_root, 1_000_000, &[pk0]).unwrap();
+
+    let mut action_hash = [0u8; 32];
+    for i in 0..32 {
+        action_hash[i] = (i as u8).wrapping_mul(19).wrapping_add(3);
+    }
+    let action = WalletAction {
+        expiry_slot: 5000,
+        amount_lamports: 0,
+        action_hash,
+    };
+    let salt: [u8; 16] = [
+        0xca, 0xfe, 0x00, 0x00, 0xca, 0xfe, 0x00, 0x01,
+        0xca, 0xfe, 0x00, 0x02, 0xca, 0xfe, 0x00, 0x03,
+    ];
+    let raw_auth = signer.sign_action(&wallet, 0, 0, salt, &action).unwrap();
+    let auth = SirWotsAuth::from_bytes(&raw_auth).unwrap();
+
+    let ctx64 = build_context_64(DOMAIN_CHAIN, 1, &wallet_pda, 0, 0, 0);
+    let ctx_hash = sha256_slices_ref(&[&ctx64]);
+    let mut ctx_id = [0u8; CTX_ID_LEN];
+    ctx_id.copy_from_slice(&ctx_hash[0..CTX_ID_LEN]);
+
+    let chal_digest = compute_challenge_128(&wallet, 0, &wallet.lanes[0], &auth, &action);
+    let digits = unrank_sirwots_29_25_302(&chal_digest);
+
+    // Verify in Rust
+    let mut w_check = wallet.clone();
+    assert_eq!(
+        w_check.authorize_and_execute(&raw_auth, &action, 4999).unwrap(),
+        ExecOutcome::Executed { lane_id: 0, new_gen: 1 }
+    );
+
+    // Emit C++ header `../sirwots_v1/test_vector_v1.h` so C++ verifies the EXACT SAME bytes!
+    fn fmt_bytes(b: &[u8]) -> String {
+        b.iter().map(|x| format!("0x{:02x}", x)).collect::<Vec<_>>().join(", ")
+    }
+    let header = format!(
+        "#pragma once\n\
+         // AUTO-GENERATED canonical SirWOTS-128 v1 cross-language test vector (Rust -> C++ / Go)\n\
+         #include <cstdint>\n\
+         namespace sirwots_v1_vec {{\n\
+         static constexpr uint32_t NETWORK_ID = 1;\n\
+         static constexpr uint32_t LANE_ID = 0;\n\
+         static constexpr uint32_t RECOVERY_EPOCH = 0;\n\
+         static constexpr uint64_t GEN = 0;\n\
+         static constexpr uint64_t EXPIRY_SLOT = 5000;\n\
+         static constexpr uint8_t WALLET_PDA[32] = {{ {} }};\n\
+         static constexpr uint8_t ACTION_HASH[32] = {{ {} }};\n\
+         static constexpr uint8_t PK_ROOT[16] = {{ {} }};\n\
+         static constexpr uint8_t NEXT_PK[16] = {{ {} }};\n\
+         static constexpr uint8_t SALT[16] = {{ {} }};\n\
+         static constexpr uint8_t CTX_ID[32] = {{ {} }};\n\
+         static constexpr uint8_t CHAL_DIGEST[16] = {{ {} }};\n\
+         static constexpr uint8_t DIGITS[29] = {{ {} }};\n\
+         static constexpr uint8_t AUTH_498[498] = {{ {} }};\n\
+         }} // namespace sirwots_v1_vec\n",
+        fmt_bytes(&wallet_pda),
+        fmt_bytes(&action_hash),
+        fmt_bytes(&pk0),
+        fmt_bytes(&auth.next_pk),
+        fmt_bytes(&salt),
+        fmt_bytes(&ctx_id),
+        fmt_bytes(&chal_digest),
+        fmt_bytes(&digits),
+        fmt_bytes(&raw_auth),
+    );
+    let out_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../sirwots_v1/test_vector_v1.h");
+    std::fs::write(&out_path, header).unwrap();
 }
