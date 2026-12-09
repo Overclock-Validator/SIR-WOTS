@@ -32,9 +32,21 @@ Approving an action advances only the selected lane. The wallet installs the new
 
 Each chain has 25 steps. The verifier maps a 128-bit challenge to 29 digits between 0 and 25 whose sum is 302. The normal Rust signing API derives the 16-byte randomizer internally from the master seed, optional caller randomness, signing context, current and successor roots, expiry and action hash. It uses a domain-tagged SHA-256 digest. FIPS 205 uses HMAC-SHA-256 for its SHA2-128 message randomizer. The Rust API also exposes a raw-salt method for generating deterministic vectors. [Signer](research/sirwots_solana_wallet/src/signer.rs) · [FIPS 205, §11.2.1](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.205.pdf)
 
-The signer derives these digits directly from the digest without searching for a favorable randomizer. Each digit gives the number of steps remaining from the disclosed opening to its endpoint. The verifier hashes forward, commits to the ordered endpoints, and checks the entire 16-byte root against the current lane.
+Every 128-bit challenge digest maps directly to a valid set of chain lengths. Signing takes one encoding pass without searching for a favorable randomizer. The recipient can verify the disclosed chain values directly with SHA-256. The separate STARK prover in this repository is outside the wallet signing and verification path. Each digit gives the number of steps remaining from the disclosed opening to its endpoint. The verifier hashes forward, commits to the ordered endpoints, and checks the entire 16-byte root against the current lane.
 
 The fixed sum has a useful consequence. Changing the digit vector requires increasing at least one digit and decreasing another. Advancing the disclosed values along their chains alone cannot yield the honest openings for a different vector.
+
+### Signature size and verification keys
+
+For a wallet developer, there are two costs to count: what each payment carries and what the wallet must remember between payments. SIR-WOTS carries the successor key commitment in each authorization and advances the stored key after use. Falcon and SLH-DSA can verify many messages against one public key.
+
+| Scheme | Bytes sent for one authorization or signature | Key material used for verification |
+| --- | ---: | --- |
+| SIR-WOTS-128 | **498** | 16-byte current commitment and 8-byte counter per signing lane. The shared wallet header also holds a 32-byte recovery root. |
+| Falcon-512 | **666** in the padded encoding | 897-byte public key for the lattice-based signature. [Falcon parameters](https://falcon-sign.info/) · [Signature encodings](https://falcon-sign.info/impl/falcon.h.html) |
+| SLH-DSA-SHA2-128s | **7,856** | 32-byte public key for the stateless hash-based signature. [FIPS 205, Table 2](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.205.pdf) |
+
+These sizes exclude the surrounding transaction. The native timings below come from the SIR-WOTS verifier. Jump Crypto publishes a separate AVX-512 Falcon verifier and benchmark harness for readers interested in that implementation. [Falcon benchmark](https://github.com/JumpCrypto/falcon)
 
 ### What the security analysis establishes
 
@@ -61,6 +73,8 @@ On December 9, 2026, the AVX-512 verifier reached **251,785 verifications/core/s
 | 64 | 297,668 | 3.36 | 297,661–298,185 |
 | 128 | 299,189 | 3.34 | 298,820–299,220 |
 
+The C++ batch verifier groups chains by the number of steps remaining so AVX-512 can advance independent chains together. From 16 authorizations per batch, it also hashes challenges, contexts and endpoint commitments 16 at a time. Each signature still gets its own full 16-byte root comparison. [Benchmark implementation](research/sirwots_v1/test_sirwots_v1_interop.cpp)
+
 The benchmark used GCC 15.2.0 and ran three times on Linux CPU 0 with the performance governor. SMT was enabled with sibling CPU 8. The table gives the median of the three run averages and the observed throughput range. Each process verified all 128 in-memory fixtures before timing, then measured `max(80, 4096 / B)` batches at each batch size `B`. [Rerun output and source hashes](benchmarks/zen5-9700x/v1-native-rerun.log)
 
 To reproduce on a Linux x86-64 host with AVX-512, GCC with C++20 support, and CPU 0 available to the process, run from the repository root:
@@ -73,11 +87,49 @@ for run in 1 2 3; do taskset -c 0 ./test_sirwots_v1_interop --backend=avx512; do
 
 ## Solana
 
-**Wallet behavior.** The Rust model keeps up to 16 independent signing lanes and a shared 32-byte recovery root in a program-derived account (PDA). Two devices can prepare payments on different lanes without either needing the other’s next key. Both payments still write to the same wallet account. If a signed payment never lands and its key is still current after expiry, the wallet can verify the original authorization and advance to the next key without sending funds. [Wallet transitions](research/sirwots_solana_wallet/src/wallet.rs)
+### Signing on multiple devices
 
-**Program integration.** A relayer could submit the authorization in an ordinary Solana transaction. The wallet program would verify it using the existing SHA-256 syscall and invoke the approved instructions. Solana’s Programmatic Signer documents a similar relayer and executor flow. The crate now includes a feature-gated SBF entrypoint, account serialization and a CPI dispatcher. Host tests exercise the processor through a mock dispatcher. Programmatic Signer interoperability and end-to-end SBF execution remain unverified. [Instruction processor](research/sirwots_solana_wallet/src/solana_program.rs) · [Programmatic Signer](https://www.solana-program.com/docs/programmatic-signer) · [Wallet prototype](research/sirwots_solana_wallet/src/wallet.rs)
+The program-derived account (PDA) stores a **96-byte wallet header** and **24 bytes per lane**, with room in the format for up to 16 lanes. A four-lane wallet uses **192 bytes of account data**, including its shared recovery root. A phone and a hardware signer can each use their own lane and prepare payments independently. Payments on different lanes can land in either order if wallet-wide checks, such as the spending limit, allow both. Both transactions still write to the same Solana account. [Account layout](research/sirwots_solana_wallet/src/solana_program.rs) · [Wallet transitions](research/sirwots_solana_wallet/src/wallet.rs)
 
-**Compute cost.** The Rust host meter recorded **34,133 modeled hash-syscall CUs** across 305 calls and 16,416 input bytes. The fixed charge of 85 CUs per call accounts for 25,925 CUs, about 76% of that subtotal. The calls hash one challenge, one context, 302 chain steps and one endpoint commitment. Full wallet execution, including decoding, account updates and invoking the payment, still needs an SBF runtime measurement. [Meter implementation](research/sirwots_solana_wallet/src/sha256.rs) · [Test output](benchmarks/zen5-9700x/v1-rust.log)
+### Execution, retries and cold recovery
+
+| Situation | What the wallet or signer does |
+| --- | --- |
+| A payment lands before or at expiry | The wallet verifies the authorization, checks the spending limit, updates the lane and requests the cross-program invocation (CPI). Solana commits the transaction atomically. |
+| A submission is dropped or the invoked program fails | A dropped transaction leaves the lane current. A failed transaction rolls back its account writes. The signer has already used that key and can retry the original signed payment while it is valid. |
+| The payment expires with its key still current | Anyone holding the original authorization and action data can submit `RenewExpiredLane`. The wallet verifies the same 498 bytes and advances to the signed successor key without executing the payment. |
+| The hot signing keys need replacement | The cold signer authorizes fresh lane roots. The wallet increments its recovery epoch, which invalidates outstanding authorizations from the old epoch. |
+
+**Signer storage matters.** The file-backed journal caches the signed bytes so a restart can retry the same intent. It syncs a temporary file and renames it into place before releasing the signature. Independent signing processes still need coordination to keep two writers from using the same one-time key. [Signer and journal](research/sirwots_solana_wallet/src/signer.rs) · [Wallet instructions](research/sirwots_solana_wallet/src/solana_program.rs) · [Solana transaction semantics](https://solana.com/developers/docs/core/transactions)
+
+**Cold recovery has its own one-time keys.** One 32-byte root commits to a height-eight Merkle tree with **256 recovery keys**. The wallet’s recovery epoch selects the leaf. A proof contains a 16-byte leaf commitment, a 498-byte recovery authorization and eight 32-byte sibling hashes, for **770 bytes**. The cold signer must keep track of leaves it has used, including when a signed recovery never lands. The host test completed three consecutive recoveries and rejected a modified Merkle path and a prior epoch’s proof. [Recovery design](research/sirwots_solana_wallet/src/recovery.rs) · [Lifecycle test](research/sirwots_solana_wallet/tests/integration_test.rs)
+
+### Transaction size
+
+| Instruction | Instruction data |
+| --- | ---: |
+| Authorize and execute | 547 bytes plus the target program’s instruction data |
+| Renew an expired lane | 547 bytes |
+| Recover a four-lane wallet | 836 bytes, including the 770-byte proof and four replacement roots |
+
+The 1,232-byte limit for legacy and v0 transactions applies to the whole serialized transaction. A relayer also needs room for signatures, account addresses, a blockhash and instruction framing. The host test checks the four-lane recovery instruction length. Full transaction size depends on the accounts and instructions the relayer includes. [Instruction formats and tests](research/sirwots_solana_wallet/tests/integration_test.rs) · [Solana transaction structure](https://solana.com/developers/docs/core/transactions/transaction-structure)
+
+### Programmatic Signer integration
+
+A relayer can pay the network fee and submit a wallet authorization. In this design, validators verify the ordinary outer transaction, and the wallet program uses the existing SHA-256 syscall to authenticate the inner action. The wallet owns the rotating key state, so validators need no new key registry in the base signature verifier.
+
+Solana’s Programmatic Signer uses a similar off-chain approval, relayer and executor flow. Its documentation describes that flow as an alternative to durable nonces and links the proposed nonce removal in SIMD-0723. SIR-WOTS currently provides its own feature-gated SBF entrypoint, account serializer and CPI dispatcher. Host tests exercise the processor with a mock dispatcher. End-to-end SBF execution and Programmatic Signer interoperability still need testing. Before deployment, the signed action also needs to bind the complete CPI account list and privileges alongside the program and instruction data. [Programmatic Signer](https://www.solana-program.com/docs/programmatic-signer) · [Instruction processor](research/sirwots_solana_wallet/src/solana_program.rs)
+
+### Compute cost
+
+| Host-metered operation | SHA-256 calls | Bytes hashed | Modeled hash-syscall CUs |
+| --- | ---: | ---: | ---: |
+| Verify a hot authorization | 305 | 16,416 | **34,133** |
+| Verify and process a four-lane recovery in the host fixture | 315 | 17,133 | **35,337** |
+
+Hot verification hashes one challenge, one context, 302 chain steps and one endpoint commitment. At 85 CUs per call, fixed charges account for 25,925 CUs, about 76% of the hot hash subtotal. This makes a stateless syscall that evaluates several chain steps per call worth investigating. Pricing such a syscall requires a runtime implementation and measurements. Full wallet execution also includes decoding, account updates and the invoked program. [Meter implementation](research/sirwots_solana_wallet/src/sha256.rs) · [Hot verification output](benchmarks/zen5-9700x/v1-rust.log) · [Recovery meter test](research/sirwots_solana_wallet/tests/integration_test.rs)
+
+### Reproducing the wallet tests
 
 On an Apple Silicon host, Rust 1.93.1 passed the no-default-features check with the SBF feature enabled and all six release integration tests. The vector export reproduced the checked-in header byte for byte. To rerun from the repository root:
 
@@ -86,8 +138,6 @@ cd research/sirwots_solana_wallet
 cargo check --no-default-features --features solana-sbf
 cargo test --release -- --nocapture
 ```
-
-**Wallet security status.** The file journal supports restart and exact retry. Its atomic file replacement still needs coordination between independent signing processes. The instruction processor now uses a height-eight Merkle tree for recovery. A host test exercised three successive recoveries using 770-byte proofs. Each cold key also requires one-time use. Before deployment, the signed action must bind the complete CPI account list and privileges as well as the program and instruction data. [Signer and journal](research/sirwots_solana_wallet/src/signer.rs) · [Recovery implementation](research/sirwots_solana_wallet/src/recovery.rs) · [Instruction tests](research/sirwots_solana_wallet/tests/integration_test.rs)
 
 ## Design origins
 
