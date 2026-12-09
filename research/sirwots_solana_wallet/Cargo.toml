@@ -2,7 +2,7 @@
 name = "sirwots-solana-wallet"
 version = "0.1.0"
 edition = "2021"
-description = "SirWOTS-128 v1 (29/25/302, 498 B) deployable zero-syscall hash-only PQ PDA smart wallet for Solana"
+description = "SirWOTS-128 v1 (29/25/302, 498 B) hash-based Solana smart-wallet research prototype for Solana"
 
 [lib]
 crate-type = ["cdylib", "rlib"]
@@ -20,3 +20,12 @@ opt-level = "z"
 lto = true
 codegen-units = 1
 panic = "abort"
+
+[[example]]
+name = "local_validator_fixture"
+required-features = ["std"]
+
+[[example]]
+name = "sirwots-wallet-signer"
+path = "cli/signer.rs"
+required-features = ["std"]

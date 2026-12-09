@@ -117,9 +117,11 @@ taskset -c 0 go test -bench=. -benchmem -benchtime=1s -run='^$' ./...
 
 ## Solana
 
+The single-device CLI can create a wallet, receive and send test SOL, and resume or renew a pending payment. [Try the wallet on devnet or a local validator](research/sirwots_solana_wallet/cli/README.md)
+
 ### Signing on multiple devices
 
-The program-derived account (PDA) stores a **96-byte wallet header** and **24 bytes per lane**, with room in the format for up to 16 lanes. A four-lane wallet uses **192 bytes of account data**, including its shared recovery root. A phone and a hardware signer can each use their own lane and prepare payments independently. Payments on different lanes can land in either order if wallet-wide checks, such as the spending limit, allow both. Both transactions still write to the same Solana account. [Account layout](research/sirwots_solana_wallet/src/solana_program.rs) · [Wallet transitions](research/sirwots_solana_wallet/src/wallet.rs)
+The wallet program stores its signing state in a program-owned account. A separate program-derived address (PDA) holds the test SOL and serves as the stable receiving address. The state account stores a **96-byte wallet header** and **24 bytes per lane**, with room in the format for up to 16 lanes. A four-lane wallet uses **192 bytes of account data**, including its shared recovery root. A phone and a hardware signer can each use their own lane and prepare payments independently. Payments on different lanes can land in either order if wallet-wide checks, such as the spending limit, allow both. Both transactions still write to the same Solana account. [Account layout](research/sirwots_solana_wallet/src/solana_program.rs) · [Wallet transitions](research/sirwots_solana_wallet/src/wallet.rs)
 
 ### Execution, retries and cold recovery
 
@@ -148,7 +150,7 @@ The 1,232-byte limit for legacy and v0 transactions applies to the whole seriali
 
 A relayer can pay the network fee and submit a wallet authorization. In this design, validators verify the ordinary outer transaction, and the wallet program uses the existing SHA-256 syscall to authenticate the inner action. The wallet owns the rotating key state, so validators need no new key registry in the base signature verifier.
 
-Solana’s Programmatic Signer uses a similar off-chain approval, relayer and executor flow. Its documentation describes that flow as an alternative to durable nonces and links the proposed nonce removal in SIMD-0723. SIR-WOTS currently provides its own feature-gated SBF entrypoint, account serializer and CPI dispatcher. Host tests exercise the processor with a mock dispatcher. End-to-end SBF execution and Programmatic Signer interoperability still need testing. [Programmatic Signer](https://www.solana-program.com/docs/programmatic-signer) · [Instruction processor](research/sirwots_solana_wallet/src/solana_program.rs)
+Solana’s Programmatic Signer uses a similar off-chain approval, relayer and executor flow. Its documentation describes that flow as an alternative to durable nonces and links the proposed nonce removal in SIMD-0723. SIR-WOTS currently provides its own feature-gated SBF entrypoint, account serializer and CPI dispatcher. The local validator exercises the SBF program with a real System Program transfer. Programmatic Signer interoperability still needs testing. [Programmatic Signer](https://www.solana-program.com/docs/programmatic-signer) · [Instruction processor](research/sirwots_solana_wallet/src/solana_program.rs)
 
 **What the wallet authorizes.** For `AuthorizeAndExecute`, the signer and wallet program hash the same fields in order: the four ASCII bytes `MCA2`, the declared amount (8 bytes, big-endian), target program ID (32 bytes), account count (1 byte), ordered account records, and the target instruction data. Each record contains the 32-byte public key, one writable byte and one signer byte (0 or 1 each). Duplicate positions count. The dispatcher constructs the target instruction from the same account list used for verification. The maximum is 16 target accounts. [Instruction processor](research/sirwots_solana_wallet/src/solana_program.rs)
 
@@ -165,7 +167,7 @@ Hot verification hashes one challenge, one context, 302 chain steps and one endp
 
 ### Reproducing the wallet tests
 
-On an Apple Silicon host, Rust 1.93.1 passed the no-default-features check with the SBF feature enabled and all six release integration tests. The execute test covers changed account keys, order, count and privileges, repeated account positions, and expiry renewal of an older authorization. The vector export reproduced the checked-in header byte for byte. The SBF compiler (platform-tools v1.42) emitted a binary and reported an oversized stack frame in the in-memory signer journal on both the previous and current versions. Runtime validation remains open. To rerun from the repository root:
+On an Apple Silicon host, Rust 1.93.1 passed the no-default-features check with the SBF feature enabled and all six release integration tests. The execute test covers changed account keys, order, count and privileges, repeated account positions, and expiry renewal of an older authorization. The vector export reproduced the checked-in header byte for byte. The SBF build excludes the host signer. The local-validator payment flow covers initialization, transfer, client restart, and expiry renewal. To rerun from the repository root:
 
 ```sh
 cd research/sirwots_solana_wallet

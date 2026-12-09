@@ -3,6 +3,7 @@
 pub mod codec;
 pub mod recovery;
 pub mod sha256;
+#[cfg(any(feature = "std", not(feature = "solana-sbf")))]
 pub mod signer;
 pub mod solana_program;
 pub mod wallet;

@@ -1,7 +1,7 @@
 //! Deployable Zero-Dependency Solana sBPF Program Layer (`entrypoint` + `sol_invoke_signed_c` CPI).
 //!
 //! Compiles to a tiny `no_std` `.so` binary with `cargo build-sbf --no-default-features --features solana-sbf`
-//! using ONLY Solana's existing syscalls (`sol_sha256`, `sol_invoke_signed_c`, `sol_get_clock_sysvar`).
+//! using existing Solana syscalls for hashing, PDA derivation, clock access and CPI.
 //!
 //! Account layout (`96 + n_lanes * 24` bytes; e.g. 4 lanes = 192 bytes):
 //!   [0..4)    magic = "SRWT"
@@ -455,6 +455,9 @@ mod sbf_entrypoint {
 
     extern "C" {
         fn sol_get_clock_sysvar(var_addr: *mut u8) -> u64;
+        fn sol_create_program_address(
+            seeds: *const SolSignerSeed, count: u64, program_id: *const u8, address: *mut u8,
+        ) -> u64;
         fn sol_invoke_signed_c(
             instruction_addr: *const u8,
             account_infos_addr: *const u8,
@@ -465,8 +468,15 @@ mod sbf_entrypoint {
     }
 
     struct SbfCpiDispatcher {
-        infos: [SolAccountInfo; MAX_CPI_ACCOUNTS + 1],
-        authority_seed: [u8; 32],
+        infos: [SolAccountInfo; MAX_CPI_ACCOUNTS + 2],
+    }
+
+    fn authority_seeds(wallet_key: &[u8; 32], bump: &[u8; 1]) -> [SolSignerSeed; 3] {
+        [
+            SolSignerSeed { addr: WALLET_SEED_PREFIX.as_ptr(), len: WALLET_SEED_PREFIX.len() as u64 },
+            SolSignerSeed { addr: wallet_key.as_ptr(), len: 32 },
+            SolSignerSeed { addr: bump.as_ptr(), len: 1 },
+        ]
     }
 
     impl CpiDispatcher for SbfCpiDispatcher {
@@ -475,24 +485,11 @@ mod sbf_entrypoint {
             target_program_id: &[u8; 32],
             accounts: &[CpiAccountMeta],
             cpi_data: &[u8],
-            _wallet_pda: &[u8; 32],
+            wallet_key: &[u8; 32],
             pda_bump: u8,
         ) -> Result<(), u64> {
             let bump_slice = [pda_bump];
-            let seeds = [
-                SolSignerSeed {
-                    addr: WALLET_SEED_PREFIX.as_ptr(),
-                    len: WALLET_SEED_PREFIX.len() as u64,
-                },
-                SolSignerSeed {
-                    addr: self.authority_seed.as_ptr(),
-                    len: 32,
-                },
-                SolSignerSeed {
-                    addr: bump_slice.as_ptr(),
-                    len: 1,
-                },
-            ];
+            let seeds = authority_seeds(wallet_key, &bump_slice);
             let signer_seeds = SolSignerSeeds {
                 addr: seeds.as_ptr(),
                 len: seeds.len() as u64,
@@ -518,7 +515,7 @@ mod sbf_entrypoint {
                 sol_invoke_signed_c(
                     &ix as *const SolInstruction as *const u8,
                     self.infos[1..].as_ptr() as *const u8,
-                    accounts.len() as u64,
+                    (accounts.len() + 1) as u64,
                     &signer_seeds as *const SolSignerSeeds as *const u8,
                     1,
                 )
@@ -541,7 +538,7 @@ mod sbf_entrypoint {
         let mut off: usize = 0;
         let num_accounts = *(input.add(off) as *const u64) as usize;
         off += 8;
-        if num_accounts == 0 || num_accounts > MAX_CPI_ACCOUNTS + 1 {
+        if num_accounts == 0 || num_accounts > MAX_CPI_ACCOUNTS + 2 {
             return ERR_INVALID_ACCOUNT;
         }
 
@@ -553,7 +550,6 @@ mod sbf_entrypoint {
 
         let mut cpi = SbfCpiDispatcher {
             infos: core::mem::zeroed(),
-            authority_seed: [0u8; 32],
         };
 
         for idx in 0..num_accounts {
@@ -625,20 +621,42 @@ mod sbf_entrypoint {
             leader_schedule_epoch: 0,
             unix_timestamp: 0,
         };
-        sol_get_clock_sysvar(&mut clock as *mut ClockSysvar as *mut u8);
-
-        // The first account holds the wallet state. Preserve every following
-        // position, including duplicates, in the target program's account list.
-        let mut accounts = [CpiAccountMeta::default(); MAX_CPI_ACCOUNTS];
-        let accounts = &mut accounts[..num_accounts - 1];
-        for (meta, info) in accounts.iter_mut().zip(&cpi.infos[1..num_accounts]) {
-            *meta = CpiAccountMeta {
-                pubkey: *(info.key as *const [u8; 32]),
-                is_writable: info.is_writable,
-                is_signer: info.is_signer,
-            };
+        if sol_get_clock_sysvar(&mut clock as *mut ClockSysvar as *mut u8) != 0 {
+            return ERR_INVALID_ACCOUNT;
         }
-        match process_instruction(&wallet_key, wallet_slice, clock.slot, ix_data, accounts, &mut cpi) {
+
+        // State is the first account. Execute also carries the invoked program
+        // last, as a runtime account info, outside the target instruction metas.
+        let mut accounts = [CpiAccountMeta::default(); MAX_CPI_ACCOUNTS];
+        let mut count = 0;
+        if ix_data.first() == Some(&IX_INITIALIZE) && !cpi.infos[0].is_signer {
+            return ERR_INVALID_ACCOUNT;
+        }
+        if ix_data.first() == Some(&IX_AUTHORIZE_AND_EXECUTE) {
+            if num_accounts < 2 || ix_data.len() < 547 || wallet_slice.len() < WALLET_HEADER_LEN {
+                return ERR_INVALID_INSTRUCTION;
+            }
+            let program = cpi.infos[num_accounts - 1];
+            if !program.executable || &*(program.key as *const [u8; 32]) != &ix_data[515..547] {
+                return ERR_INVALID_ACCOUNT;
+            }
+            let bump = [wallet_slice[6]];
+            let seeds = authority_seeds(&wallet_key, &bump);
+            let mut authority = [0u8; 32];
+            if sol_create_program_address(seeds.as_ptr(), 3, program_id.as_ptr(), authority.as_mut_ptr()) != 0 {
+                return ERR_INVALID_ACCOUNT;
+            }
+            count = num_accounts - 2;
+            for (meta, info) in accounts[..count].iter_mut().zip(&cpi.infos[1..num_accounts - 1]) {
+                let pubkey = *(info.key as *const [u8; 32]);
+                *meta = CpiAccountMeta {
+                    pubkey,
+                    is_writable: info.is_writable,
+                    is_signer: info.is_signer || pubkey == authority,
+                };
+            }
+        }
+        match process_instruction(&wallet_key, wallet_slice, clock.slot, ix_data, &accounts[..count], &mut cpi) {
             Ok(()) => 0,
             Err(code) => code,
         }
