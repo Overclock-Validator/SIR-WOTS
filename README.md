@@ -33,18 +33,18 @@ Rust and C++ use the same 32-byte context ID, 52-byte chain input, 152-byte chal
 
 ### Ryzen 7 9700X benchmark
 
-On December 9, 2026, the v2 AVX-512 verifier reached **381,147 verifications/core/s at B=128** and **184,239 at B=1**. The v1 verifier was faster at batches of 1–8. The crossover at B=16 held in all three passes. At that size v2 reached 291,736 verifications/core/s, up 7.9% from the v1 three-run median.
+On December 9, 2026, the v2 AVX-512 verifier reached **247,519 verifications/core/s at B=1** and **299,469 at B=128**. Relative to v1, throughput rose 19.4% for a single signature and 10.7% at B=128. Batches of 2 and 4 were slower by 5.7% and 1.2%, respectively. These directions held in all three runs.
 
 | Batch | v1 verifications/core/s | v1 µs/sig | v2 verifications/core/s | v2 µs/sig | v2 range, verifications/core/s | Change |
 |---:|---:|---:|---:|---:|---:|---:|
-| 1 | 207,378 | 4.82 | 184,239 | 5.43 | 183,960–184,797 | -11.2% |
-| 2 | 250,506 | 3.99 | 176,540 | 5.66 | 176,302–177,021 | -29.5% |
-| 4 | 261,446 | 3.82 | 188,686 | 5.30 | 188,396–189,010 | -27.8% |
-| 8 | 263,044 | 3.80 | 192,991 | 5.18 | 192,446–193,091 | -26.6% |
-| 16 | 270,437 | 3.70 | 291,736 | 3.43 | 291,141–291,742 | +7.9% |
-| 32 | 270,602 | 3.70 | 318,772 | 3.14 | 318,607–319,450 | +17.8% |
-| 64 | 271,116 | 3.69 | 356,951 | 2.80 | 356,358–357,616 | +31.7% |
-| 128 | 270,461 | 3.70 | 381,147 | 2.62 | 380,430–381,363 | +40.9% |
+| 1 | 207,378 | 4.82 | 247,519 | 4.04 | 247,470–248,528 | +19.4% |
+| 2 | 250,506 | 3.99 | 236,352 | 4.23 | 236,136–236,463 | -5.7% |
+| 4 | 261,446 | 3.82 | 258,212 | 3.87 | 257,918–258,797 | -1.2% |
+| 8 | 263,044 | 3.80 | 267,065 | 3.74 | 266,897–267,368 | +1.5% |
+| 16 | 270,437 | 3.70 | 290,678 | 3.44 | 290,425–290,972 | +7.5% |
+| 32 | 270,602 | 3.70 | 297,113 | 3.37 | 296,895–297,331 | +9.8% |
+| 64 | 271,116 | 3.69 | 297,977 | 3.36 | 297,895–298,314 | +9.9% |
+| 128 | 270,461 | 3.70 | 299,469 | 3.34 | 299,253–299,560 | +10.7% |
 
 Both sweeps used GCC 15.2.0, Linux CPU 0, the performance governor, and deterministic fixtures already in memory. SMT was enabled with sibling CPU 8. Each value is the median of three process means. The range spans the three v2 rates. Each v2 process verified all 128 fixtures before timing, then timed `max(80, 4096 / B)` batches per row. v1 used `max(40, 2048 / B)`. The implementations use different transcripts and decoders. The v2 harness enables 16-way challenge, context and root hashing at B≥16. The measurements cover the whole verification path, so they cannot isolate any individual optimization. [v2 raw output and source hashes](benchmarks/zen5-9700x/v1-native.log) · [v1 raw output](benchmarks/zen5-9700x/native.log)
 

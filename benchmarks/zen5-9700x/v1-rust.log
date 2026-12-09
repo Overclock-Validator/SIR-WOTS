@@ -2,9 +2,9 @@ rustc 1.93.1 (01f6ddf75 2026-02-11) (built from a source tarball)
 cargo 1.93.1 (083ac5135 2025-12-15) (built from a source tarball)
 0944506faaf3ac7e24e30e760df654e55dbe3072c676dd322d34258250074b12  ../sirwots_v1/test_vector_v1.h
     Checking sirwots-solana-wallet v0.1.0 (research/sirwots_solana_wallet)
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.65s
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.63s
    Compiling sirwots-solana-wallet v0.1.0 (research/sirwots_solana_wallet)
-    Finished `release` profile [optimized] target(s) in 13.99s
+    Finished `release` profile [optimized] target(s) in 13.91s
 
 running 0 tests
 
@@ -14,13 +14,13 @@ test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 running 5 tests
 test test_decoder_injectivity_and_canonical_v1_vector ... ok
 test test_export_cross_language_v1_vector ... ok
-test test_full_solana_pda_wallet_lifecycle_and_cu_meter ...      Running unittests src/lib.rs (target/release/deps/sirwots_solana_wallet-5c0971ceba04cf39)
-     Running tests/integration_test.rs (target/release/deps/integration_test-0fc6b205ecaab7e9)
-
+test test_full_solana_pda_wallet_lifecycle_and_cu_meter ...
 [SIRWOTS-128 v1 SOLANA PDA CU METER — AGAVE EXACT] 498 B auth | 24 B/lane | 32 B ctx_id | 33.1 KiB ROM
 sol_sha256 calls = 305 (1x152B chal + 1x64B ctx_id + 302x52B chains + 1x496B root)
 total hashed     = 16416 bytes
 sol_sha256 CUs   = 34133 CUs (+ ~3,000 CUs est. decode/framing => ~37133 CUs total, <19% of 200K tx budget!)
+     Running unittests src/lib.rs (target/release/deps/sirwots_solana_wallet-5c0971ceba04cf39)
+     Running tests/integration_test.rs (target/release/deps/integration_test-0fc6b205ecaab7e9)
 ok
 test test_p1_durable_journal_restart_and_no_lane_stranding ... ok
 test test_sizes_and_sha256_vector ... ok

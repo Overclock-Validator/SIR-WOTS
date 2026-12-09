@@ -28,6 +28,7 @@
 #include <immintrin.h>
 
 #include "../stateful_auth/rotwots_sha256.hpp"
+#include "../stateful_auth/rotwots_fast.hpp"
 
 namespace sirwots_v1 {
 
@@ -49,35 +50,8 @@ static constexpr uint32_t H0[8] = {
 };
 
 static inline void sha256_bytes_v1(const uint8_t *data, size_t len, uint8_t out[32]) {
-    uint32_t st[8];
-    for (int i = 0; i < 8; i++) st[i] = H0[i];
-    size_t off = 0;
-    uint32_t w[16];
-    while (off + 64 <= len) {
-        for (int i = 0; i < 16; i++) w[i] = load_be32(data + off + 4 * i);
-        uint32_t nxt[8];
-        compress_1block_iv_scalar(st, w, nxt);
-        for (int i = 0; i < 8; i++) st[i] = nxt[i];
-        off += 64;
-    }
-    uint8_t blk[64] = {0};
-    size_t rem = len - off;
-    if (rem > 0) std::memcpy(blk, data + off, rem);
-    blk[rem] = 0x80;
-    if (rem >= 56) {
-        for (int i = 0; i < 16; i++) w[i] = load_be32(blk + 4 * i);
-        uint32_t nxt[8];
-        compress_1block_iv_scalar(st, w, nxt);
-        for (int i = 0; i < 8; i++) st[i] = nxt[i];
-        std::memset(blk, 0, 64);
-    }
-    uint64_t bitlen = (uint64_t)len * 8ULL;
-    store_be32(blk + 56, (uint32_t)(bitlen >> 32));
-    store_be32(blk + 60, (uint32_t)(bitlen & 0xFFFFFFFFu));
-    for (int i = 0; i < 16; i++) w[i] = load_be32(blk + 4 * i);
-    uint32_t nxt[8];
-    compress_1block_iv_scalar(st, w, nxt);
-    for (int i = 0; i < 8; i++) store_be32(out + 4 * i, nxt[i]);
+    /* Uses hardware SHA-NI (compress_1block_iv_x1_shani) on Zen 5 / x86-SHA, scalar fallback otherwise! */
+    mithril_fast::hash_bytes_fast(data, len, out);
 }
 
 /* ============================ 1. Canonical 4-Chain Grouped Decoder (Bit-Exact with Rust codec.rs) ============================ */
@@ -187,8 +161,15 @@ struct DecoderV1 {
                         __uint128_t blk = sub * w;
                         if (r >= blk) { r -= blk; continue; }
                     }
-                    uint32_t q_rank = (uint32_t)(r / sub);
-                    r -= (__uint128_t)q_rank * sub;
+                    /* Zero-__udivti3 quotient: q_rank < quad_w[qs] <= 12,171 < 2^14! */
+                    uint32_t q_rank = 0;
+                    for (int bit = 13; bit >= 1; bit--) {
+                        if ((sub >> (128 - bit)) == 0) {
+                            __uint128_t step = sub << bit;
+                            if (r >= step) { r -= step; q_rank |= (1u << bit); }
+                        }
+                    }
+                    if (r >= sub) { r -= sub; q_rank |= 1u; }
                     unrank_quad(qs, q_rank, out + 4 * q);
                     rem_s -= qs;
                     break;
@@ -613,7 +594,7 @@ static inline void eval_jobs_v1_avx512(ChainJobV1 *jobs, int n) {
     }
 }
 
-/* Tail-packed bucketed lockstep with 2x interleaved 32-way AVX-512 -> 16-way -> packed SIMD tail! */
+/* Tail-packed bucketed lockstep with zero-spill 16-way AVX-512 -> packed SIMD tail! */
 static inline void eval_bucketed_v1_avx512(ChainJobV1 *sorted_jobs, const int bucket_off[CAP + 2]) {
     __m512i v_one = _mm512_set1_epi32(1);
     ChainJobV1 tail_jobs[(CAP + 1) * 16];
@@ -621,52 +602,7 @@ static inline void eval_bucketed_v1_avx512(ChainJobV1 *sorted_jobs, const int bu
     for (int d = CAP; d >= 1; d--) {
         int beg = bucket_off[d], end = bucket_off[d - 1];
         int p = beg;
-        // 32-way 2x interleaved AVX-512 (saturates Zen 5's dual 512-bit pipes!)
-        while (p + 32 <= end) {
-            alignas(64) uint32_t ctA[8][16], chA[16], stA[16], nwA[4][16];
-            alignas(64) uint32_t ctB[8][16], chB[16], stB[16], nwB[4][16];
-            for (int l = 0; l < 16; l++) {
-                const ChainJobV1 &jA = sorted_jobs[p + l];
-                const ChainJobV1 &jB = sorted_jobs[p + 16 + l];
-                for (int k = 0; k < 8; k++) { ctA[k][l] = jA.ctx_w[k]; ctB[k][l] = jB.ctx_w[k]; }
-                chA[l] = jA.chain_hi; stA[l] = jA.cur_step;
-                chB[l] = jB.chain_hi; stB[l] = jB.cur_step;
-                for (int k = 0; k < 4; k++) { nwA[k][l] = jA.node_w[k]; nwB[k][l] = jB.node_w[k]; }
-            }
-            __m512i vctA[8], vctB[8];
-            for (int k = 0; k < 8; k++) {
-                vctA[k] = _mm512_load_si512((const __m512i *)ctA[k]);
-                vctB[k] = _mm512_load_si512((const __m512i *)ctB[k]);
-            }
-            __m512i v_chA = _mm512_load_si512((const __m512i *)chA), v_stA = _mm512_load_si512((const __m512i *)stA);
-            __m512i v_chB = _mm512_load_si512((const __m512i *)chB), v_stB = _mm512_load_si512((const __m512i *)stB);
-            __m512i n0A = _mm512_load_si512((const __m512i *)nwA[0]), n1A = _mm512_load_si512((const __m512i *)nwA[1]);
-            __m512i n2A = _mm512_load_si512((const __m512i *)nwA[2]), n3A = _mm512_load_si512((const __m512i *)nwA[3]);
-            __m512i n0B = _mm512_load_si512((const __m512i *)nwB[0]), n1B = _mm512_load_si512((const __m512i *)nwB[1]);
-            __m512i n2B = _mm512_load_si512((const __m512i *)nwB[2]), n3B = _mm512_load_si512((const __m512i *)nwB[3]);
-            for (int s = 0; s < d; s++) {
-                compress_52B_x32_avx512(
-                    vctA, _mm512_or_si512(v_chA, v_stA), n0A, n1A, n2A, n3A,
-                    vctB, _mm512_or_si512(v_chB, v_stB), n0B, n1B, n2B, n3B
-                );
-                v_stA = _mm512_add_epi32(v_stA, v_one);
-                v_stB = _mm512_add_epi32(v_stB, v_one);
-            }
-            _mm512_store_si512((__m512i *)nwA[0], n0A); _mm512_store_si512((__m512i *)nwA[1], n1A);
-            _mm512_store_si512((__m512i *)nwA[2], n2A); _mm512_store_si512((__m512i *)nwA[3], n3A);
-            _mm512_store_si512((__m512i *)nwB[0], n0B); _mm512_store_si512((__m512i *)nwB[1], n1B);
-            _mm512_store_si512((__m512i *)nwB[2], n2B); _mm512_store_si512((__m512i *)nwB[3], n3B);
-            for (int l = 0; l < 16; l++) {
-                for (int k = 0; k < 4; k++) {
-                    sorted_jobs[p + l].node_w[k] = nwA[k][l];
-                    sorted_jobs[p + 16 + l].node_w[k] = nwB[k][l];
-                }
-                sorted_jobs[p + l].rem_steps = 0;
-                sorted_jobs[p + 16 + l].rem_steps = 0;
-            }
-            p += 32;
-        }
-        // 16-way AVX-512 lockstep
+        // Zero-spill 16-way AVX-512 lockstep (24 ZMMs <= 32 ZMMs on Zen 5!)
         while (p + 16 <= end) {
             alignas(64) uint32_t ct[8][16], ch[16], st[16], nw[4][16];
             for (int l = 0; l < 16; l++) {

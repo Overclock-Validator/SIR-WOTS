@@ -1,4 +1,4 @@
-Wed Dec  9 18:37:17 UTC 2026
+Wed Dec  9 19:00:32 UTC 2026
 Model name:                              AMD Ryzen 7 9700X 8-Core Processor
 Thread(s) per core:                      2
 Flags:                                   fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush mmx fxsr sse sse2 ht syscall nx mmxext fxsr_opt pdpe1gb rdtscp lm constant_tsc rep_good amd_lbr_v2 nopl xtopology nonstop_tsc cpuid extd_apicid aperfmperf rapl pni pclmulqdq monitor ssse3 fma cx16 sse4_1 sse4_2 movbe popcnt aes xsave avx f16c rdrand lahf_lm cmp_legacy svm extapic cr8_legacy abm sse4a misalignsse 3dnowprefetch osvw ibs skinit wdt tce topoext perfctr_core perfctr_nb bpext perfctr_llc mwaitx cpuid_fault cpb cat_l3 cdp_l3 hw_pstate ssbd mba perfmon_v2 ibrs ibpb stibp ibrs_enhanced vmmcall fsgsbase tsc_adjust bmi1 avx2 smep bmi2 erms invpcid cqm rdt_a avx512f avx512dq rdseed adx smap avx512ifma clflushopt clwb avx512cd sha_ni avx512bw avx512vl xsaveopt xsavec xgetbv1 xsaves cqm_llc cqm_occup_llc cqm_mbm_total cqm_mbm_local user_shstk avx_vnni avx512_bf16 clzero irperf xsaveerptr rdpru wbnoinvd cppc arat npt lbrv svm_lock nrip_save tsc_scale vmcb_clean flushbyasid decodeassists pausefilter pfthreshold avic v_vmsave_vmload vgif x2avic v_spec_ctrl vnmi avx512vbmi umip pku ospke avx512_vbmi2 gfni vaes vpclmulqdq avx512_vnni avx512_bitalg avx512_vpopcntdq rdpid bus_lock_detect movdiri movdir64b overflow_recov succor smca fsrm avx512_vp2intersect flush_l1d amd_lbr_pmc_freeze
@@ -8,8 +8,10 @@ Cpus_allowed_list:	0
 g++ (Ubuntu 15.2.0-16ubuntu1) 15.2.0
 0944506faaf3ac7e24e30e760df654e55dbe3072c676dd322d34258250074b12  test_vector_v1.h
 669259db6b4bf71142248e250ed936635f7d7dcd2dc0b071742e0fe5f2db51a7  test_sirwots_v1_interop.cpp
-7d7dd8c7c011a1cf3a18f9b74e27b89fcf460f145a13090a2a24a7a14cc78598  sirwots_v1.hpp
-162de0cd3f3b5c9bb2adff1b1aa0037594542ea923520ac4292fbfdfc343c033  test_sirwots_v1_interop
+b2c0515c7f561c074827a95e376136f9b4de9ec5ae10344f2588e43561334866  sirwots_v1.hpp
+c18af74baa2fc0d291443cbd91fab986d47430b8fa5e754f8c6b9f8ae670afc8  ../stateful_auth/rotwots_fast.hpp
+c663d9fb03849a2a42143a3a201eeaf5883a1cc44ce685830c0040919aaccae7  ../stateful_auth/rotwots_sha256.hpp
+37603a5a1be05d1989556b4fdd8cb25bcaab4090a953f96be0afdb6e9f427f4c  test_sirwots_v1_interop
 Run 1
 [PASS] Decoder vector 0011..eeff -> [0, 0, 2, 2, ...] (sum=302)
 [PASS] Full 32-byte (256-bit) ctx_id matches Rust bit-for-bit
@@ -19,14 +21,14 @@ Run 1
 === SirWOTS-128 v1 Batch Sweep (32 B ctx_id | 52 B step | 498 B auth | AVX-512 (16-way vpternlogd, IV_g) | 1-core) ===
 | Batch |   us / sig |  us / batch |     1-core rate |  vs B=1 |
 |-------|------------|-------------|-----------------|---------|
-|     1 |     5.41us |       5.4us |     184797 /c/s |   1.00x |
-|     2 |     5.65us |      11.3us |     177021 /c/s |   0.96x |
-|     4 |     5.29us |      21.2us |     189010 /c/s |   1.02x |
-|     8 |     5.18us |      41.4us |     193091 /c/s |   1.04x |
-|    16 |     3.43us |      54.8us |     291742 /c/s |   1.58x |
-|    32 |     3.13us |     100.2us |     319450 /c/s |   1.73x |
-|    64 |     2.80us |     179.0us |     357616 /c/s |   1.94x |
-|   128 |     2.62us |     335.6us |     381363 /c/s |   2.06x |
+|     1 |     4.02us |       4.0us |     248528 /c/s |   1.00x |
+|     2 |     4.23us |       8.5us |     236463 /c/s |   0.95x |
+|     4 |     3.86us |      15.5us |     258797 /c/s |   1.04x |
+|     8 |     3.74us |      29.9us |     267368 /c/s |   1.08x |
+|    16 |     3.44us |      55.0us |     290972 /c/s |   1.17x |
+|    32 |     3.36us |     107.6us |     297331 /c/s |   1.20x |
+|    64 |     3.35us |     214.5us |     298314 /c/s |   1.20x |
+|   128 |     3.34us |     427.3us |     299560 /c/s |   1.21x |
 
 ALL SIRWOTS-128 v1 INTEROP & BENCHMARK GATES PASSED!
 Run 2
@@ -38,14 +40,14 @@ Run 2
 === SirWOTS-128 v1 Batch Sweep (32 B ctx_id | 52 B step | 498 B auth | AVX-512 (16-way vpternlogd, IV_g) | 1-core) ===
 | Batch |   us / sig |  us / batch |     1-core rate |  vs B=1 |
 |-------|------------|-------------|-----------------|---------|
-|     1 |     5.43us |       5.4us |     184239 /c/s |   1.00x |
-|     2 |     5.67us |      11.3us |     176302 /c/s |   0.96x |
-|     4 |     5.30us |      21.2us |     188686 /c/s |   1.02x |
-|     8 |     5.18us |      41.5us |     192991 /c/s |   1.05x |
-|    16 |     3.43us |      54.8us |     291736 /c/s |   1.58x |
-|    32 |     3.14us |     100.4us |     318772 /c/s |   1.73x |
-|    64 |     2.80us |     179.3us |     356951 /c/s |   1.94x |
-|   128 |     2.62us |     335.8us |     381147 /c/s |   2.07x |
+|     1 |     4.04us |       4.0us |     247519 /c/s |   1.00x |
+|     2 |     4.23us |       8.5us |     236352 /c/s |   0.95x |
+|     4 |     3.88us |      15.5us |     257918 /c/s |   1.04x |
+|     8 |     3.74us |      30.0us |     267065 /c/s |   1.08x |
+|    16 |     3.44us |      55.0us |     290678 /c/s |   1.17x |
+|    32 |     3.37us |     107.7us |     297113 /c/s |   1.20x |
+|    64 |     3.36us |     214.8us |     297977 /c/s |   1.20x |
+|   128 |     3.34us |     427.4us |     299469 /c/s |   1.21x |
 
 ALL SIRWOTS-128 v1 INTEROP & BENCHMARK GATES PASSED!
 Run 3
@@ -57,13 +59,13 @@ Run 3
 === SirWOTS-128 v1 Batch Sweep (32 B ctx_id | 52 B step | 498 B auth | AVX-512 (16-way vpternlogd, IV_g) | 1-core) ===
 | Batch |   us / sig |  us / batch |     1-core rate |  vs B=1 |
 |-------|------------|-------------|-----------------|---------|
-|     1 |     5.44us |       5.4us |     183960 /c/s |   1.00x |
-|     2 |     5.66us |      11.3us |     176540 /c/s |   0.96x |
-|     4 |     5.31us |      21.2us |     188396 /c/s |   1.02x |
-|     8 |     5.20us |      41.6us |     192446 /c/s |   1.05x |
-|    16 |     3.43us |      55.0us |     291141 /c/s |   1.58x |
-|    32 |     3.14us |     100.4us |     318607 /c/s |   1.73x |
-|    64 |     2.81us |     179.6us |     356358 /c/s |   1.94x |
-|   128 |     2.63us |     336.5us |     380430 /c/s |   2.07x |
+|     1 |     4.04us |       4.0us |     247470 /c/s |   1.00x |
+|     2 |     4.23us |       8.5us |     236136 /c/s |   0.95x |
+|     4 |     3.87us |      15.5us |     258212 /c/s |   1.04x |
+|     8 |     3.75us |      30.0us |     266897 /c/s |   1.08x |
+|    16 |     3.44us |      55.1us |     290425 /c/s |   1.17x |
+|    32 |     3.37us |     107.8us |     296895 /c/s |   1.20x |
+|    64 |     3.36us |     214.8us |     297895 /c/s |   1.20x |
+|   128 |     3.34us |     427.7us |     299253 /c/s |   1.21x |
 
 ALL SIRWOTS-128 v1 INTEROP & BENCHMARK GATES PASSED!
