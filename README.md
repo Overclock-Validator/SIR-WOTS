@@ -1,6 +1,6 @@
 # SirWOTS
 
-SirWOTS is a hash-based research prototype for post-quantum Solana smart wallets. A wallet can keep the same address while rotating its signing key with every action. One authorization takes **498 bytes**, including the commitment to the next key. That’s about **25% smaller** than a padded Falcon-512 signature (666 bytes). A native Solana Ed25519 signature is **64 bytes**. In the proposed design, Ed25519 still signs the outer transaction and the wallet program checks the SirWOTS authorization inside it. [Falcon signature sizes](https://falcon-sign.info/impl/falcon.h.html) · [Solana transaction structure](https://solana.com/developers/docs/core/transactions/transaction-structure)
+SirWOTS is a hash-based research prototype for post-quantum Solana smart wallets. The wallet keeps the same address as its signing key changes. Each **498-byte authorization** approves one action and identifies the next key, all in less space than a padded Falcon-512 signature. [Falcon signature sizes](https://falcon-sign.info/impl/falcon.h.html)
 
 On one Ryzen 7 9700X core with AVX-512, the native verifier took **about 4 µs** to verify one authorization. [Benchmark](#ryzen-7-9700x-benchmark)
 
