@@ -1,8 +1,12 @@
 # SirWOTS
 
-SirWOTS explores how a Solana wallet could use one-time signing keys to protect payments against future quantum computers. When you sign a payment, you also tell the wallet which key to accept next. Your wallet address stays the same.
+SirWOTS is a research prototype for post-quantum Solana smart wallets. When you sign a payment, you also authorize the key for the next payment. Your wallet address stays the same.
 
-Each signed authorization takes **498 bytes**. In our benchmark, verifying one took **about 4 microseconds** on a single Ryzen 7 9700X core. SirWOTS is a research prototype, and a security proof for the complete wallet design remains open. [Benchmark](#ryzen-7-9700x-benchmark)
+- **Cryptography:** Winternitz one-time signatures built from SHA-256 hash chains. Verifying one authorization takes 302 chain steps.
+- **Stateful signing:** Each key signs once. The wallet tracks the current key and a counter in **24 bytes** per independent sequence of payments (a *signing lane*).
+- **Signature size:** **498 bytes** for the complete authorization, including the commitment to the next key.
+- **Verification time:** **About 4 microseconds** for one authorization on a single Ryzen 7 9700X core with AVX-512. [Benchmark](#ryzen-7-9700x-benchmark)
+- **Security status:** The Lean model proves properties of the encoding and key rotation. A security proof for the complete scheme remains open. [Security analysis](#what-the-security-analysis-establishes)
 
 ## Design origins
 
