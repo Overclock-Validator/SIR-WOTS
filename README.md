@@ -1,10 +1,10 @@
 # SirWOTS
 
-SirWOTS is a hash-based research prototype for post-quantum Solana smart wallets. A wallet can keep the same address while rotating its signing key with every action. **One authorization takes 498 bytes**, including the commitment to the next key. That’s about **25% smaller** than a padded Falcon-512 signature (666 bytes). A native Solana Ed25519 signature is 64 bytes. In the proposed design, Ed25519 still signs the outer transaction and the wallet program checks the SirWOTS authorization inside it. [Falcon signature sizes](https://falcon-sign.info/impl/falcon.h.html) · [Solana transaction structure](https://solana.com/developers/docs/core/transactions/transaction-structure)
+SirWOTS is a hash-based research prototype for post-quantum Solana smart wallets. A wallet can keep the same address while rotating its signing key with every action. One authorization takes **498 bytes**, including the commitment to the next key. That’s about **25% smaller** than a padded Falcon-512 signature (666 bytes). A native Solana Ed25519 signature is **64 bytes**. In the proposed design, Ed25519 still signs the outer transaction and the wallet program checks the SirWOTS authorization inside it. [Falcon signature sizes](https://falcon-sign.info/impl/falcon.h.html) · [Solana transaction structure](https://solana.com/developers/docs/core/transactions/transaction-structure)
 
-On one Ryzen 7 9700X core with AVX-512, the native verifier took **about 4 µs for one authorization**, or **about 3.3 µs per authorization in batches of 128**. [Benchmark](#ryzen-7-9700x-benchmark)
+On one Ryzen 7 9700X core with AVX-512, the native verifier took **about 4 µs** to verify one authorization. [Benchmark](#ryzen-7-9700x-benchmark)
 
-Each one-time key can authorize one action, so the wallet must remember which key is current. It stores a 16-byte key commitment and an 8-byte counter for each independent sequence of actions. We call that sequence a **lane**. Using a key advances only its lane, so other lanes can sign independently. The security of the complete scheme remains an open research question.
+Each one-time key can authorize one action, so the wallet must remember which key is current. For each independent sequence of actions, it stores **24 bytes** split between a 16-byte key commitment and an 8-byte counter. We call that sequence a **lane**. Using a key advances only its lane, so other lanes can sign independently. The security of the complete scheme remains an open research question.
 
 ## Design origins
 
