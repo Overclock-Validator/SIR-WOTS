@@ -239,8 +239,8 @@ func DeriveKeypair(masterSeed [32]byte, ctx Context) (sk [L][16]byte, pkRoot [16
 	return sk, pkRoot
 }
 
-// DeriveHedgedSalt derives a 16-byte challenge randomizer using HMAC-SHA-256.
-// Verification reads the salt from the authorization.
+// DeriveHedgedSalt derives an unpredictable 128-bit challenge randomizer via RFC 2104
+// HMAC-SHA-256 (matching Rust's derive_hedged_salt and FIPS 205 §11.2.1).
 func DeriveHedgedSalt(
 	masterSeed [32]byte,
 	ctx Context,

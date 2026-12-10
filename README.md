@@ -1,6 +1,6 @@
 # SIR-WOTS
 
-**Sequentially Independent, Renewable Winternitz One-Time Signatures** is a hash-only (SHA-256) research prototype for post-quantum Solana smart wallets, with no lattice assumptions and no signing-time grinding. With every accepted payment, the signing key rotates and your **wallet address stays the same**.
+**Sequentially Independent, Renewable Winternitz One-Time Signatures** is a hash-only (SHA-256) research prototype for post-quantum Solana smart wallets, with no lattice assumptions and no signing-time grinding. In the 498-byte profile, the signing key rotates with every accepted payment and your **wallet address stays the same**.
 
 Anza’s post-quantum migration plan gives users a choice of signature schemes. SIR-WOTS explores a complementary option for everyday smart-wallet payments. Its **498-byte** authorization uses only SHA-256 and is **25% smaller** than a padded Falcon-512 signature (666 bytes). A stateless hash-based SLH-DSA-128s signature takes 7,856 bytes, exceeding both Solana’s 1,232-byte legacy/v0 limit and the 4,096-byte v1 format limit. [Anza’s migration plan](https://anza.xyz/blog/solanas-post-quantum-path-in-the-ai-era) · [Solana versioned transactions](https://solana.com/developers/docs/core/transactions/versioned-transactions) · [SLH-DSA parameters](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.205.pdf) · [Solana transaction format](https://solana.com/developers/docs/core/transactions/transaction-structure) · [Falcon parameters](https://falcon-sign.info/)
 
@@ -24,6 +24,8 @@ When you sign a payment, you also authenticate the commitment to the next one-ti
 | Cryptography | SHA-256 Winternitz chains. Each of the 29 chains has 25 steps, and verification performs exactly 302 chain steps in total. |
 | Security status | Lean proofs cover properties of the encoding and key rotation. A proof for the complete scheme remains open. [Security analysis](#what-the-security-analysis-establishes) |
 
+The latest Solana research wallet supports this 498-byte v1 format and the **Dual-Window (DW2)** format for out-of-order payments. Both authorize ordinary, publicly visible Solana transfers. [Latest wallet source](research/sirwots_solana_wallet_dw2) · [DW2 on Solana](#dual-window-payments) · [Privacy research](#privacy-research)
+
 ## How the 498-byte profile works
 
 Approving an action advances only the selected lane. The wallet installs the new 16-byte key commitment and increments the lane’s 8-byte generation counter.
@@ -36,7 +38,7 @@ Approving an action advances only the selected lane. The wallet installs the new
 | 29 chain openings | 464 | Supply one 16-byte value per chain |
 | **Total** | **498** | |
 
-Each chain has 25 steps. The verifier maps a 128-bit challenge to 29 digits between 0 and 25 whose sum is 302. The normal Rust signing API derives the 16-byte randomizer internally from the master seed, optional caller randomness, signing context, current and successor roots, expiry and action hash. It uses a domain-tagged SHA-256 digest. FIPS 205 uses HMAC-SHA-256 for its SHA2-128 message randomizer. The Rust API also exposes a raw-salt method for generating deterministic vectors. [Signer](research/sirwots_solana_wallet/src/signer.rs) · [FIPS 205, §11.2.1](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.205.pdf)
+Each chain has 25 steps. The verifier maps a 128-bit challenge to 29 digits between 0 and 25 whose sum is 302. The normal Rust signing API derives the 16-byte randomizer internally from the master seed, optional caller randomness, signing context, current and successor roots, expiry and action hash. The original CLI wallet uses a domain-tagged SHA-256 digest. The combined v1/DW2 wallet uses HMAC-SHA-256 keyed by the master seed for the v1 randomizer. The Rust API also exposes a raw-salt method for generating deterministic vectors. [Original signer](research/sirwots_solana_wallet/src/signer.rs) · [Combined wallet signer](research/sirwots_solana_wallet_dw2/src/signer.rs) · [FIPS 205, §11.2.1](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.205.pdf)
 
 Every 128-bit challenge digest maps directly to a valid set of chain lengths. Signing takes one encoding pass without searching for a favorable randomizer. The recipient can verify the disclosed chain values directly with SHA-256. The separate STARK prover in this repository is outside the wallet signing and verification path. Each digit gives the number of steps remaining from the disclosed opening to its endpoint. The verifier hashes forward, commits to the ordered endpoints, and checks the entire 16-byte root against the current lane.
 
@@ -128,6 +130,12 @@ taskset -c 0 go test -bench=. -benchmem -benchtime=1s -run='^$' ./...
 
 The Rust wallet has executed test payments on an unmodified local validator using the existing `sol_sha256` syscall. It requires no new syscall or validator upgrade. The single-device CLI can create a wallet, receive and send test SOL, and resume or renew a pending payment. [Try the wallet on devnet or a local validator](research/sirwots_solana_wallet/cli/README.md)
 
+### Dual-Window payments
+
+DW2 keeps two consecutive signing-window roots in a 136-byte wallet state account. A **572-byte** payment authorization selects a payment slot and opens a one-time signing key. Slots 0–30 can settle in any order. A replacement uses a fresh signing key for the same payment slot. Once either version lands, the wallet rejects the other. A **588-byte** rollover payment also commits the next window root. Reserved leaf 31 can advance the window without moving funds. The local-validator client exercises these paths, including a rejected replacement and a vault-signed transfer. [Window rules](research/sirwots_solana_wallet_dw2/src/windowed.rs) · [Validator client](research/sirwots_solana_wallet_dw2/tests/dw2_validator.py)
+
+The original single-device CLI uses the v1-only wallet below. The combined v1/DW2 program has its own client, execute-instruction framing, and signing journal. Use the client that matches the deployed program. [Original CLI](research/sirwots_solana_wallet/cli) · [Combined program](research/sirwots_solana_wallet_dw2/src/solana_program.rs)
+
 ### Signing on multiple devices
 
 The bank loads the wallet’s signing state from an ordinary program-owned Solana account during transaction execution. The TPU’s earlier, stateless signature check needs no lane data or mutable key registry. A separate program-derived address (PDA) holds the test SOL and serves as the stable receiving address. The state account stores a **96-byte wallet header** and **24 bytes per lane**, with room in the format for up to 16 lanes. A four-lane wallet uses **192 bytes of account data**, including its shared recovery root. A phone and a hardware signer can each use their own lane and prepare payments independently. Payments on different lanes can land in either order if wallet-wide checks, such as the spending limit, allow both. Both transactions still write to the same Solana account. [Account layout](research/sirwots_solana_wallet/src/solana_program.rs) · [Wallet transitions](research/sirwots_solana_wallet/src/wallet.rs) · [Solana transaction pipeline](https://solana.com/developers/docs/core/transactions/transaction-pipeline)
@@ -196,6 +204,15 @@ In Anza’s **Ax** proposal for Quantumglow, validators exchange and cache one-t
 
 For shreds, gossip and proposer messages that may arrive out of order, the research bundle’s `research/sirwots_go/xmss_shred.go` reuses the same `29/25/302` constant-sum Winternitz core. Each **XMSS-SirWOTS** signature carries a Merkle path to an authenticated window root, so it can be verified without waiting for earlier messages. Height 4 gives **550 bytes** and 16 leaves, one per slot for a proposer in a proposed 16-slot Constellation window. Height 8 gives **614 bytes** and 256 leaves, enough for 256 FEC sets at one leaf per set. The signer must enforce one-time use of each leaf.
 
+## Privacy research
+
+A v1 or DW2 payment exposes the vault, recipient and amount in the System Program transfer. The privacy prototype explores two ways to disclose less when spending.
+
+- **Confidential amounts.** Sender and recipient addresses would stay public. The sender would publish commitments to the old balance, new balance and transfer amount, then prove that the debit balances and the values fit in 64 bits. The prototype batches these checks. The Lean model establishes conservation for its limb arithmetic. [Confidential-transfer circuit](research/zk_sirwots_pool/src/confidential.rs) · [Arithmetic model](research/stateful_auth/lean/SirWotsConfidential.lean)
+- **Shielded notes.** A deposit would publish a commitment to a note. To spend it, a wallet would prove membership in the pool and publish a *nullifier*, a value the pool records to reject a second spend. The design separates signing from proving so a hardware wallet could authorize a note and a phone could build a batch proof. The Rust host test settles a batch of 16 spends and checks replay rejection. [Pool model](research/zk_sirwots_pool/src/pool.rs) · [Batch test](research/zk_sirwots_pool/tests/shielded_pool_e2e.rs)
+
+Before either design can offer private Solana payments, the proof needs independent analysis of what its public inputs and trace openings reveal, and whether its constraints bind every accepted debit and credit. Solana settlement and end-to-end verifier costs also remain open. [Proof implementation](research/zk_sirwots_pool/src/air_stark.rs) · [Proof-buffer prototype](research/zk_sirwots_pool/src/solana_buffer.rs)
+
 ## Design origins
 
 - **Rotating account keys.** The immediate source for the account design is Commonware’s proposal. Its “Accounts (user transactions)” section describes a stable account holding a current key hash and counter, with every signature authenticating the transaction and the next key hash. SIR-WOTS uses the same idea to rotate one-time keys. Commonware also credits earlier rotation schemes, including Mochimo. [Commonware proposal, issue 6022](https://github.com/commonwarexyz/monorepo/issues/6022)
@@ -209,7 +226,8 @@ This repository brings these ideas together in the 29/25/302 profile, its 498-by
 
 - [Native verifier and interop benchmark](research/sirwots_v1) contains the current C++ implementation, specification and Rust vector.
 - [Lean 4.19 model](research/stateful_auth/lean) builds with `lake build` from that directory.
-- [Solana wallet prototype](research/sirwots_solana_wallet) contains the Rust signer, verifier and lifecycle tests.
+- [Combined v1/DW2 wallet](research/sirwots_solana_wallet_dw2) contains the optimized sBPF verifier and local-validator clients. [Original v1 wallet and CLI](research/sirwots_solana_wallet) retains the original instruction and client formats.
+- [Privacy prototype](research/zk_sirwots_pool) contains the confidential-transfer and shielded-note experiments.
 - [CUDA prover](cuda), [Grøstl signature experiments](grostl_sig_v2), and [renewable-slot experiments](research/renewable_slots) preserve related research. The 498-byte verifier runs independently of these components.
 
 ## License

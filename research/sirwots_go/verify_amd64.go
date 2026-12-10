@@ -355,7 +355,38 @@ func verifyBatchAVX2(items []VerifyItem, results []bool) {
 	rootBufs := sc.rootBufs
 	hdrOK := sc.hdrOK
 
-	for idx := 0; idx < n; idx++ {
+	// 1. Vectorized 8-way AVX2 ContextID + Challenge128 for full 8-item chunks
+	fullItems := (n / 8) * 8
+	var chal8 [8][16]byte
+	for base := 0; base < fullItems; base += 8 {
+		hashCtxAndChalx8AVX2(items[base:base+8], ctxWords[base:base+8], rootBufs[base:base+8], &chal8)
+		for l := 0; l < 8; l++ {
+			idx := base + l
+			it := &items[idx]
+			ab := it.AuthBytes[:]
+			if ab[0] != SchemeID || uint32(ab[1]) != it.Ctx.LaneID {
+				hdrOK[idx] = false
+				results[idx] = false
+				continue
+			}
+			hdrOK[idx] = true
+			digits := UnrankV1(chal8[l])
+			for c := 0; c < L; c++ {
+				d := digits[c]
+				if d == 0 {
+					off := 34 + c*16
+					copy(rootBufs[idx][CtxIDLen+c*16:CtxIDLen+(c+1)*16], ab[off:off+16])
+				} else {
+					sc.buckets[d] = append(sc.buckets[d], chainJob{
+						itemIdx:  int32(idx),
+						chainIdx: uint8(c),
+						steps:    d,
+					})
+				}
+			}
+		}
+	}
+	for idx := fullItems; idx < n; idx++ {
 		it := &items[idx]
 		ab := it.AuthBytes[:]
 		if ab[0] != SchemeID || uint32(ab[1]) != it.Ctx.LaneID {
@@ -471,7 +502,11 @@ func verifyBatchAVX2(items []VerifyItem, results []bool) {
 		}
 	}
 
-	for idx := 0; idx < n; idx++ {
+	// 3. Vectorized 8-way AVX2 RootCommit496B for full 8-item chunks
+	for base := 0; base < fullItems; base += 8 {
+		hashRoot496x8AVX2(items[base:base+8], rootBufs[base:base+8], hdrOK[base:base+8], results[base:base+8])
+	}
+	for idx := fullItems; idx < n; idx++ {
 		if !hdrOK[idx] {
 			continue
 		}
@@ -489,7 +524,38 @@ func verifyBatchAVX512(items []VerifyItem, results []bool) {
 	rootBufs := sc.rootBufs
 	hdrOK := sc.hdrOK
 
-	for idx := 0; idx < n; idx++ {
+	// 1. Vectorized 16-way AVX-512F ContextID + Challenge128 for full 16-item chunks
+	fullItems := (n / 16) * 16
+	var chal16 [16][16]byte
+	for base := 0; base < fullItems; base += 16 {
+		hashCtxAndChalx16AVX512(items[base:base+16], ctxWords[base:base+16], rootBufs[base:base+16], &chal16)
+		for l := 0; l < 16; l++ {
+			idx := base + l
+			it := &items[idx]
+			ab := it.AuthBytes[:]
+			if ab[0] != SchemeID || uint32(ab[1]) != it.Ctx.LaneID {
+				hdrOK[idx] = false
+				results[idx] = false
+				continue
+			}
+			hdrOK[idx] = true
+			digits := UnrankV1(chal16[l])
+			for c := 0; c < L; c++ {
+				d := digits[c]
+				if d == 0 {
+					off := 34 + c*16
+					copy(rootBufs[idx][CtxIDLen+c*16:CtxIDLen+(c+1)*16], ab[off:off+16])
+				} else {
+					sc.buckets[d] = append(sc.buckets[d], chainJob{
+						itemIdx:  int32(idx),
+						chainIdx: uint8(c),
+						steps:    d,
+					})
+				}
+			}
+		}
+	}
+	for idx := fullItems; idx < n; idx++ {
 		it := &items[idx]
 		ab := it.AuthBytes[:]
 		if ab[0] != SchemeID || uint32(ab[1]) != it.Ctx.LaneID {
@@ -605,7 +671,11 @@ func verifyBatchAVX512(items []VerifyItem, results []bool) {
 		}
 	}
 
-	for idx := 0; idx < n; idx++ {
+	// 3. Vectorized 16-way AVX-512F RootCommit496B for full 16-item chunks
+	for base := 0; base < fullItems; base += 16 {
+		hashRoot496x16AVX512(items[base:base+16], rootBufs[base:base+16], hdrOK[base:base+16], results[base:base+16])
+	}
+	for idx := fullItems; idx < n; idx++ {
 		if !hdrOK[idx] {
 			continue
 		}

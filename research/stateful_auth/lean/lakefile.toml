@@ -1,6 +1,24 @@
 name = "rotwots128"
 version = "0.1.0"
-defaultTargets = ["RotWots128"]
+defaultTargets = ["RotWots128", "SirWotsStateMachine", "SirWotsSeedBridge", "SirWotsIdealROM", "SirWotsStandardModel", "SirWotsDualWindow", "SirWotsConfidential"]
 
 [[lean_lib]]
 name = "RotWots128"
+
+[[lean_lib]]
+name = "SirWotsStateMachine"
+
+[[lean_lib]]
+name = "SirWotsSeedBridge"
+
+[[lean_lib]]
+name = "SirWotsIdealROM"
+
+[[lean_lib]]
+name = "SirWotsStandardModel"
+
+[[lean_lib]]
+name = "SirWotsDualWindow"
+
+[[lean_lib]]
+name = "SirWotsConfidential"

@@ -1,0 +1,15 @@
+[package]
+name = "zk-sirwots-pool"
+version = "0.1.0"
+edition = "2021"
+description = "Post-Quantum ZK-SIR-WOTS Shielded Pool: Poseidon2 WOTS-CS + Hardware-Wallet Delegation + Batched BabyBear FRI STARK"
+
+[features]
+default = ["std"]
+std = []
+solana-sbf = []
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
