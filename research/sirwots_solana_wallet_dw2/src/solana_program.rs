@@ -26,6 +26,7 @@ pub const IX_DW2_AUTHORIZE_EXECUTE: u8 = 5;
 pub const IX_DW2_ROTATION_ONLY: u8 = 6;
 pub const ERR_DW2_REJECTED: u64 = 13;
 pub const ERR_INTENT_SLOT_SPENT: u64 = 14;
+pub const ERR_LEAF_ALREADY_SPENT: u64 = 15;
 pub const WALLET_HEADER_LEN: usize = 96;
 pub const WALLET_SEED_PREFIX: &[u8] = b"sirwots_wallet";
 pub const DOMAIN_MCA2: [u8; 4] = *b"MCA2";
@@ -527,6 +528,7 @@ pub fn process_instruction<C: CpiDispatcher>(
             st.authorize_and_apply(&auth, current_slot)
                 .map_err(|e| match e {
                     DualWindowError::IntentSlotAlreadySpent => ERR_INTENT_SLOT_SPENT,
+                    DualWindowError::LeafAlreadySpent => ERR_LEAF_ALREADY_SPENT,
                     _ => ERR_DW2_REJECTED,
                 })?;
             pack_dw2_account(&st, &recovery_root, bump, wallet_account_data)?;
@@ -588,7 +590,7 @@ pub fn pack_dw2_account(
     dst[80..96].copy_from_slice(&st.cur_root);
     dst[96..112].copy_from_slice(&st.next_root);
     dst[112..116].copy_from_slice(&st.intent_bitmap.to_be_bytes());
-    dst[116..120].copy_from_slice(&[0u8; 4]);
+    dst[116..120].copy_from_slice(&st.spent_leaf_bitmap.to_be_bytes());
     dst[120..128].copy_from_slice(&st.window_id.to_be_bytes());
     dst[128..136].copy_from_slice(&st.exec_nonce.to_be_bytes());
     Ok(DW2_ACCOUNT_LEN)
@@ -617,6 +619,14 @@ pub fn unpack_dw2_account(src: &[u8]) -> Result<(DualWindowState, [u8; 32], u8),
     let mut next_root = [0u8; 16];
     next_root.copy_from_slice(&src[96..112]);
     let intent_bitmap = u32::from_be_bytes([src[112], src[113], src[114], src[115]]);
+    let stored_leaves = u32::from_be_bytes(src[116..120].try_into().unwrap());
+    // Legacy accounts wrote zero padding here even after a payment. Replacements
+    // decouple slot and leaf indices, so only a window change is safe in that case.
+    let spent_leaf_bitmap = if stored_leaves == 0 && intent_bitmap != 0 {
+        (1u32 << crate::windowed::ORDINARY_LEAVES) - 1
+    } else {
+        stored_leaves
+    };
     let window_id = u64::from_be_bytes(src[120..128].try_into().unwrap());
     let exec_nonce = u64::from_be_bytes(src[128..136].try_into().unwrap());
     Ok((
@@ -628,6 +638,7 @@ pub fn unpack_dw2_account(src: &[u8]) -> Result<(DualWindowState, [u8; 32], u8),
             cur_root,
             next_root,
             intent_bitmap,
+            spent_leaf_bitmap,
             window_id,
             exec_nonce,
         },

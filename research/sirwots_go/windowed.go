@@ -21,7 +21,7 @@ const (
 	// Complete serialized wire authorization sizes (honest full wire size, not just inner sig!):
 	// magic(1) + flags(1) + payment_slot(1) + leaf_idx(1) + target_window(8) + salt(16) + 29*16(464) + 5*16(80) = 572 B
 	DW2WireNormalLen   = 1 + 1 + 1 + 1 + 8 + 16 + L*16 + int(DualWindowHeight)*16 // 572 B
-	DW2WireRolloverLen = DW2WireNormalLen + 16                                     // 588 B
+	DW2WireRolloverLen = DW2WireNormalLen + 16                                    // 588 B
 )
 
 // ChainMode is bound to the on-chain wallet state (NOT caller-supplied in auth payloads).
@@ -44,6 +44,7 @@ var (
 	ErrWindowSlotOutOfRange = errors.New("sirwots: DW2 payment_slot out of range")
 	ErrWindowStale          = errors.New("sirwots: target window is already retired")
 	ErrWindowTooFarAhead    = errors.New("sirwots: target window > window_id + 1")
+	ErrWindowLeafSpent      = errors.New("sirwots: signing leaf already used in active window")
 	ErrWindowIntentSpent    = errors.New("sirwots: payment_slot already executed in active window")
 	ErrWindowMissingFuture  = errors.New("sirwots: rollover requires non-zero future_root")
 	ErrWindowFutureMismatch = errors.New("sirwots: concurrent rollover future_root mismatch")
@@ -58,15 +59,16 @@ var (
 // DualWindowState holds the compact on-chain mutable state for Dual-Window v2 (DW2).
 // IntentBitmap tracks consumed `payment_slot` IDs (0..30), NOT one-time signing leaves!
 type DualWindowState struct {
-	Mode          ChainMode
-	NetworkID     uint32
-	AccountID     [32]byte
-	RecoveryEpoch uint32
-	CurRoot       [16]byte
-	NextRoot      [16]byte
-	IntentBitmap  uint32
-	WindowID      uint64
-	ExecNonce     uint64
+	Mode            ChainMode
+	NetworkID       uint32
+	AccountID       [32]byte
+	RecoveryEpoch   uint32
+	CurRoot         [16]byte
+	NextRoot        [16]byte
+	IntentBitmap    uint32
+	SpentLeafBitmap uint32
+	WindowID        uint64
+	ExecNonce       uint64
 }
 
 // DualWindowAuth is a complete DW2 authorization (572 B normal, 588 B rollover/rotation-only).
@@ -370,6 +372,7 @@ func (s *DualWindowState) AuthorizeAndApply(auth *DualWindowAuth, currentSlot ui
 		s.NextRoot = auth.FutureRoot
 		s.WindowID++
 		s.IntentBitmap = 0
+		s.SpentLeafBitmap = 0
 		return DualWindowOutcome{
 			WindowID:     s.WindowID,
 			PaymentSlot:  RotationOnlyLeaf,
@@ -409,6 +412,10 @@ func (s *DualWindowState) AuthorizeAndApply(auth *DualWindowAuth, currentSlot ui
 		if (s.IntentBitmap & (uint32(1) << auth.PaymentSlot)) != 0 {
 			return DualWindowOutcome{}, ErrWindowIntentSpent
 		}
+		// A legacy state with settled intents and no recorded leaves must roll forward.
+		if s.SpentLeafBitmap == 0 && s.IntentBitmap != 0 || s.SpentLeafBitmap&(uint32(1)<<auth.LeafIdx) != 0 {
+			return DualWindowOutcome{}, ErrWindowLeafSpent
+		}
 		if auth.IsRollover() && auth.FutureRoot != s.NextRoot {
 			return DualWindowOutcome{}, ErrWindowFutureMismatch
 		}
@@ -433,8 +440,10 @@ func (s *DualWindowState) AuthorizeAndApply(auth *DualWindowAuth, currentSlot ui
 		s.CurRoot = s.NextRoot
 		s.NextRoot = auth.FutureRoot
 		s.WindowID = auth.TargetWindow
+		s.SpentLeafBitmap = uint32(1) << auth.LeafIdx
 		s.IntentBitmap = uint32(1) << auth.PaymentSlot
 	} else {
+		s.SpentLeafBitmap |= uint32(1) << auth.LeafIdx
 		s.IntentBitmap |= uint32(1) << auth.PaymentSlot
 	}
 	if s.Mode == ChainModeEthereumNonce {

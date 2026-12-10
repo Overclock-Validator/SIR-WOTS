@@ -685,3 +685,45 @@ fn test_nist_sp800_208_two_phase_burn_crash_and_epoch_floor() {
 
     let _ = std::fs::remove_file(&journal_path);
 }
+
+#[test]
+fn dw2_spent_leaves_survive_serialization_and_legacy_upgrade() {
+    use sirwots_solana_wallet::solana_program::{pack_dw2_account, unpack_dw2_account, DW2_ACCOUNT_LEN};
+    use sirwots_solana_wallet::windowed::{ChainMode, DualWindowState, ORDINARY_LEAVES};
+
+    let mut st = DualWindowState::new(ChainMode::SolanaExpiry, 1, [2; 32], 0, [3; 16], [4; 16]);
+    let mut bytes = [0; DW2_ACCOUNT_LEN];
+    st.intent_bitmap = 1 << 5;
+    st.spent_leaf_bitmap = 1 << 9;
+    pack_dw2_account(&st, &[7; 32], 222, &mut bytes).unwrap();
+    assert_eq!(unpack_dw2_account(&bytes).unwrap(), (st, [7; 32], 222));
+
+    bytes[116..120].fill(0); // Padding in a partially used legacy window.
+    let (used, _, _) = unpack_dw2_account(&bytes).unwrap();
+    assert_eq!(used.spent_leaf_bitmap, (1 << ORDINARY_LEAVES) - 1);
+    bytes[112..116].fill(0); // A legacy window with no settled payments.
+    assert_eq!(unpack_dw2_account(&bytes).unwrap().0.spent_leaf_bitmap, 0);
+}
+
+#[test]
+fn dw2_journal_seals_a_window_with_unrecorded_finalized_leaves() {
+    use sirwots_solana_wallet::windowed::{
+        signer::{DurableDualWindowSigner, ReconcileStatus}, ChainMode, ORDINARY_LEAVES,
+    };
+    let journal = std::env::temp_dir().join(format!("dw2-sealed-{}.journal", std::process::id()));
+    let open = || DurableDualWindowSigner::open(
+        ChainMode::SolanaExpiry, [1; 32], 2, [3; 32], 0, &journal,
+    ).unwrap();
+    let all = (1 << ORDINARY_LEAVES) - 1;
+    let mut signer = open();
+    assert_eq!(signer.reconcile_with_onchain(0, 0).unwrap(), ReconcileStatus::InSync);
+    assert_eq!(signer.reconcile_with_onchain(0, 1 << 5).unwrap(), ReconcileStatus::StaleBackupSealed {
+        onchain_window_id: 0, sealed_leaves_mask: all, recommended_next_window: 1,
+    });
+    drop(signer);
+    let mut restored = open();
+    assert_eq!(restored.used_leaves_mask(0), all);
+    assert_eq!(restored.reconcile_with_onchain(0, 1 << 5).unwrap(), ReconcileStatus::InSync);
+    assert_eq!(restored.used_leaves_mask(1), 0);
+    std::fs::remove_file(journal).unwrap();
+}

@@ -1,12 +1,13 @@
 /-
   SirWotsDualWindow.lean — Machine-Checked Lean 4.19 Safety Proof for Dual-Window W-SIR-WOTS (DW2)
   ================================================================================================
-  Models the exact intent-slot + rotation-escape state machine implemented in:
-    - Rust: `research/sirwots_solana_wallet/src/windowed.rs`
+  Models payment-slot consumption and rotation in the following implementations.
+  The separate spent-leaf guard is checked by implementation tests and is outside this model.
+    - Rust: `research/sirwots_solana_wallet_dw2/src/windowed.rs`
     - Go:   `research/sirwots_go/windowed.go`
 
   Key design (per Codex review):
-    - On-chain bitmap tracks `payment_slot ∈ [0..30]` (intent ID), NOT `leaf_idx` (one-time key)!
+    - The modeled bitmap tracks `payment_slot ∈ [0..30]` (intent ID), NOT `leaf_idx` (one-time key)!
     - Replacements & cancellations use a FRESH `leaf_idx` with the SAME `payment_slot` -> at most
       one version of each intent can ever execute, while unrelated payments execute independently!
     - Leaf `31` is reserved for a rotation-only escape hatch (`rotationOnly`) that moves no funds
@@ -51,7 +52,7 @@ def markSlot (spent : Nat → Bool) (slot : Nat) : Nat → Bool :=
 def singletonSlot (slot : Nat) : Nat → Bool :=
   fun x => x == slot
 
-/-- Valid Dual-Window v2 state transitions (exact model of `DualWindowState::authorize_and_apply`). -/
+/-- Dual-Window v2 transitions projected onto payment slots, windows and nonces. -/
 inductive DWStep {Root : Type} [DecidableEq Root] :
     DWState Root → DWState Root → Prop where
   /-- In-window payment or replacement (uses any fresh `leaf < 31` binding `slot < 31`). -/

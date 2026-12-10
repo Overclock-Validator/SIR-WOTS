@@ -58,6 +58,8 @@ pub struct DualWindowState {
     pub next_root: [u8; 16],
     /// Tracks consumed `payment_slot` intent bits (`0..30`), NOT signing leaves!
     pub intent_bitmap: u32,
+    /// One bit per ordinary signing leaf consumed in the current window.
+    pub spent_leaf_bitmap: u32,
     pub window_id: u64,
     pub exec_nonce: u64,
 }
@@ -194,6 +196,7 @@ pub enum DualWindowError {
     StaleWindow,
     WindowTooFarAhead,
     IntentSlotAlreadySpent,
+    LeafAlreadySpent,
     MissingFutureRoot,
     FutureRootMismatch,
     InvalidRotationOnlyPayload,
@@ -412,6 +415,7 @@ impl DualWindowState {
             cur_root,
             next_root,
             intent_bitmap: 0,
+            spent_leaf_bitmap: 0,
             window_id: 0,
             exec_nonce: 0,
         }
@@ -419,6 +423,7 @@ impl DualWindowState {
 
     /// Verify and apply a Dual-Window v2 authorization.
     /// - Consumes `intent_bitmap` bit for `payment_slot` (enabling replacement/cancellation with fresh leaves!).
+    /// - Records the signing leaf independently of the payment slot after verification succeeds.
     /// - Supports reserved leaf 31 (`FLAG_ROTATION_ONLY`) escape hatch (moves no funds, advances window).
     /// - Supports idempotent concurrent rollover (`target_window == window_id && is_rollover && future_root == next_root`).
     pub fn authorize_and_apply(
@@ -463,6 +468,7 @@ impl DualWindowState {
             self.next_root = auth.future_root;
             self.window_id = self.window_id.saturating_add(1);
             self.intent_bitmap = 0;
+            self.spent_leaf_bitmap = 0;
             return Ok(DualWindowOutcome {
                 window_id: self.window_id,
                 payment_slot: ROTATION_ONLY_LEAF,
@@ -503,6 +509,9 @@ impl DualWindowState {
             if (self.intent_bitmap & (1u32 << auth.payment_slot)) != 0 {
                 return Err(DualWindowError::IntentSlotAlreadySpent);
             }
+            if (self.spent_leaf_bitmap & (1u32 << auth.leaf_idx)) != 0 {
+                return Err(DualWindowError::LeafAlreadySpent);
+            }
             if auth.is_rollover() && auth.future_root != self.next_root {
                 return Err(DualWindowError::FutureRootMismatch);
             }
@@ -532,8 +541,10 @@ impl DualWindowState {
             self.next_root = auth.future_root;
             self.window_id = auth.target_window;
             self.intent_bitmap = 1u32 << auth.payment_slot;
+            self.spent_leaf_bitmap = 1u32 << auth.leaf_idx;
         } else {
             self.intent_bitmap |= 1u32 << auth.payment_slot;
+            self.spent_leaf_bitmap |= 1u32 << auth.leaf_idx;
         }
         if self.mode == ChainMode::EthereumNonce {
             self.exec_nonce = self.exec_nonce.saturating_add(1);
@@ -634,6 +645,17 @@ pub mod signer {
         IoError,
     }
 
+    /// Result of comparing a journal with the finalized active window.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum ReconcileStatus {
+        InSync,
+        StaleBackupSealed {
+            onchain_window_id: u64,
+            sealed_leaves_mask: u32,
+            recommended_next_window: u64,
+        },
+    }
+
     /// Durable file-backed signer journal surviving process crashes and restarts.
     /// Records every leaf reservation (`used_leaves_mask`) to disk BEFORE signing, and caches the
     /// exact released authorization bytes for idempotent retries!
@@ -674,6 +696,36 @@ pub mod signer {
                 s.load_journal()?;
             }
             Ok(s)
+        }
+
+        /// Seal ordinary leaves when finalized state shows reservations missing from the journal.
+        /// Unlanded authorizations are visible only to the original journal.
+        pub fn reconcile_with_onchain(
+            &mut self,
+            window_id: u64,
+            spent_leaf_bitmap: u32,
+        ) -> Result<ReconcileStatus, SignerError> {
+            let local = self.used_leaves_mask(window_id);
+            let latest = self.used_leaves.keys().next_back().copied().unwrap_or(0);
+            if spent_leaf_bitmap & !local == 0 && window_id <= latest {
+                return Ok(ReconcileStatus::InSync);
+            }
+            let sealed = local | ((1u32 << ORDINARY_LEAVES) - 1);
+            self.used_leaves.insert(window_id, sealed);
+            if let Err(err) = self.flush_journal() {
+                // A retry must attempt the write again before reporting success.
+                if local == 0 {
+                    self.used_leaves.remove(&window_id);
+                } else {
+                    self.used_leaves.insert(window_id, local);
+                }
+                return Err(err);
+            }
+            Ok(ReconcileStatus::StaleBackupSealed {
+                onchain_window_id: window_id,
+                sealed_leaves_mask: sealed,
+                recommended_next_window: window_id.saturating_add(1),
+            })
         }
 
         fn flush_journal(&self) -> Result<(), SignerError> {

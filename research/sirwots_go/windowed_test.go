@@ -67,6 +67,16 @@ func TestDW2CodexAcceptanceAndRustInteropVectors(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	st := NewDualWindowState(ChainModeSolanaExpiry, 101, account, 0, w0.Root, w1.Root)
+	if _, err := st.AuthorizeAndApply(aliceRepl, 100); err != nil || st.IntentBitmap != 1 || st.SpentLeafBitmap != 2 {
+		t.Fatalf("replacement state: slot mask %b, leaf mask %b, error %v", st.IntentBitmap, st.SpentLeafBitmap, err)
+	}
+	otherSlot := *aliceRepl
+	otherSlot.PaymentSlot = 3
+	if _, err := st.AuthorizeAndApply(&otherSlot, 100); err != ErrWindowLeafSpent {
+		t.Fatalf("spent leaf on unused slot: %v", err)
+	}
+
 	// 3. Exact Rust <-> Go wire vector checks for ALL THREE formats: normal (572 B), replacement (572 B), rollover (588 B)!
 	wireNorm := aliceOrig.MarshalWire()
 	wireRepl := aliceRepl.MarshalWire()

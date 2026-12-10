@@ -24,7 +24,7 @@ When you sign a payment, you also authenticate the commitment to the next one-ti
 | Cryptography | SHA-256 Winternitz chains. Each of the 29 chains has 25 steps, and verification performs exactly 302 chain steps in total. |
 | Security status | Lean proofs cover properties of the encoding and key rotation. A proof for the complete scheme remains open. [Security analysis](#what-the-security-analysis-establishes) |
 
-The latest Solana research wallet supports this 498-byte v1 format and the **Dual-Window (DW2)** format for out-of-order payments. Both authorize ordinary, publicly visible Solana transfers. [Latest wallet source](research/sirwots_solana_wallet_dw2) · [DW2 on Solana](#dual-window-payments) · [Privacy research](#privacy-research)
+The latest Solana research wallet supports this 498-byte v1 format and the **Dual-Window (DW2)** format for out-of-order payments. Both authorize ordinary, publicly visible Solana transfers. The core wallet builds and runs independently. Confidential transfers and shielded notes belong to a separate experimental Rust crate with its own proof system and tests. [Latest wallet source](research/sirwots_solana_wallet_dw2) · [DW2 on Solana](#dual-window-payments) · [Privacy research](#privacy-research)
 
 ## How the 498-byte profile works
 
@@ -132,7 +132,9 @@ The Rust wallet has executed test payments on an unmodified local validator usin
 
 ### Dual-Window payments
 
-DW2 keeps two consecutive signing-window roots in a 136-byte wallet state account. A **572-byte** payment authorization selects a payment slot and opens a one-time signing key. Slots 0–30 can settle in any order. A replacement uses a fresh signing key for the same payment slot. Once either version lands, the wallet rejects the other. A **588-byte** rollover payment also commits the next window root. Reserved leaf 31 can advance the window without moving funds. The local-validator client exercises these paths, including a rejected replacement and a vault-signed transfer. [Window rules](research/sirwots_solana_wallet_dw2/src/windowed.rs) · [Validator client](research/sirwots_solana_wallet_dw2/tests/dw2_validator.py)
+DW2 keeps two consecutive signing-window roots in a 136-byte wallet state account. A **572-byte** payment authorization selects a payment slot and opens a one-time signing key. Slots 0–30 can settle in any order. The account records spent payment slots and spent signing leaves in separate 32-bit masks. A replacement uses a fresh signing key for the same payment slot. Once either version lands, the wallet rejects the other. A **588-byte** rollover payment also commits the next window root. Reserved leaf 31 can advance the window without moving funds. The local-validator client exercises these paths, including a rejected replacement and a vault-signed transfer. [DW2 wire format and core checks](research/sirwots_solana_wallet_dw2/README.md) · [Validator client](research/sirwots_solana_wallet_dw2/tests/dw2_validator.py)
+
+When upgrading a DW2 account that has already settled a payment under the older format, advance to the next window before making another payment. The old account recorded payment slots alone, so the verifier treats all ordinary keys in that window as spent.
 
 The original single-device CLI uses the v1-only wallet below. The combined v1/DW2 program has its own client, execute-instruction framing, and signing journal. Use the client that matches the deployed program. [Original CLI](research/sirwots_solana_wallet/cli) · [Combined program](research/sirwots_solana_wallet_dw2/src/solana_program.rs)
 

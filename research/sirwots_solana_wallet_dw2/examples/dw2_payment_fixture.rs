@@ -87,6 +87,14 @@ fn main() {
     let (a, ca) = payment(amount, vault, alice);
     let (b, cb) = payment(amount, vault, bob);
     let (r, cr) = payment(amount + 1, vault, alice);
+    // The loopback regression client runs this fixture twice with disposable keys.
+    // On an independent journal, produce a valid control using leaf 0 for slot 1.
+    if std::env::args_os().nth(2).as_deref() == Some(std::ffi::OsStr::new("--local-spent-leaf-control")) {
+        let control = signer.replace_payment(&w0, 1, false, [0; 16], 0, expiry, a, [0; 16]).unwrap();
+        assert_eq!((control.leaf_idx, control.payment_slot), (0, 1));
+        execute("spent_leaf", &control, amount, &ca);
+        return;
+    }
     let orig = signer
         .sign_payment(&w0, false, [0; 16], 0, expiry, a, [0; 16])
         .unwrap();

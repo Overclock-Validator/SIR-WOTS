@@ -106,23 +106,50 @@ def main():
     (run/'hot.seed').write_bytes(seed)
     expiry = rpc('getSlot', [])+32_000
     network = hashlib.sha256(genesis.encode()).digest()[:4]
-    sample = subprocess.check_output([a.fixture, str(run/'dw2.journal')], input=
-        bytes(state.pubkey())+bytes(vault)+bytes(alice.pubkey())+bytes(bob.pubkey())+seed+pk+
+    fixture_input = (bytes(state.pubkey())+bytes(vault)+bytes(alice.pubkey())+bytes(bob.pubkey())+seed+pk+
         bytes([bump])+network+expiry.to_bytes(8,'big'))
+    sample = subprocess.check_output([a.fixture, str(run/'dw2.journal')], input=fixture_input)
+    loopback = a.url.startswith('http://127.0.0.1:')
+    if loopback:
+        sample += subprocess.check_output([a.fixture, str(run/'control.journal'), '--local-spent-leaf-control'],
+                                          input=fixture_input)
     cmds = {k:bytes.fromhex(v) for k,v in (line.split() for line in sample.decode().splitlines())}
     def wallet_ix(label, accounts, signer=False):
         return Instruction(program,cmds[label],[meta(state.pubkey(),signer,True),*accounts])
     send('init',[create(state,136,program),wallet_ix('init',[],True)],[state])
     assert load_state()[48:112] == cmds['init'][7:71]
     send('fund',[transfer(TransferParams(from_pubkey=payer.pubkey(),to_pubkey=vault,lamports=50_000_000))])
-    for label, dst, bits, win in [('bob',bob,4,0),('normal',alice,5,0),('replacement',alice,5,0),('rollover',alice,1,1)]:
+    payments = [('bob', bob, 4, 0), ('normal', alice, 5, 0), ('replacement', alice, 5, 0)]
+    if loopback:
+        # Positive control: the very same authorization succeeds before leaf 0 lands.
+        control = wallet_ix('spent_leaf', [meta(vault,False,True),meta(alice.pubkey(),False,True),meta(SYSTEM)])
+        block = rpc('getLatestBlockhash', [dict(commitment='confirmed')])['value']['blockhash']
+        tx = Transaction.new_signed_with_payer([control], payer.pubkey(), [payer], Hash.from_string(block))
+        result = rpc('simulateTransaction', [base64.b64encode(bytes(tx)).decode(),
+                     dict(encoding='base64', sigVerify=True, commitment='confirmed')])['value']
+        assert result['err'] is None, result
+        print('spent_leaf control accepted in simulation before leaf 0 landed', flush=True)
+        payments.append(('spent_leaf', alice, 5, 0))
+    payments.append(('rollover', alice, 1, 1))
+    for label, dst, bits, win in payments:
         before = load_state()
         accounts = [meta(vault,False,True),meta(dst.pubkey(),False,True),meta(SYSTEM)]
-        expected = {'InstructionError':[0,{'Custom':14}]} if label=='replacement' else None
+        errors = {'replacement': 14, 'spent_leaf': 15}
+        expected = {'InstructionError':[0,{'Custom':errors[label]}]} if label in errors else None
+        if label == 'spent_leaf':
+            slot, leaf = cmds[label][5:7]
+            assert (slot, leaf) == (1, 0)
+            assert (int.from_bytes(before[112:116], 'big') & (1 << slot)) == 0
+            assert int.from_bytes(before[116:120], 'big') & (1 << leaf)
         tx = send(label,[wallet_ix(label,accounts)],error=expected)
         after = load_state()
         assert int.from_bytes(after[112:116],'big')==bits and int.from_bytes(after[120:128],'big')==win
+        assert int.from_bytes(after[116:120], 'big') == bits
         if expected:
+            keys = [k['pubkey'] for k in tx['transaction']['message']['accountKeys']]
+            for key in (vault, dst.pubkey()):
+                idx = keys.index(str(key))
+                assert tx['meta']['preBalances'][idx] == tx['meta']['postBalances'][idx]
             assert before == after and not tx['meta']['innerInstructions']
         else:
             check_payment(tx,dst.pubkey(),10_000_000)
@@ -132,7 +159,7 @@ def main():
     rot = send('rotation',[wallet_ix('rotation',[])])
     after = load_state()
     assert not rot['meta']['innerInstructions'] and after[80:112]==before[96:112]+cmds['rotation'][573:589]
-    assert int.from_bytes(after[120:128],'big')==2 and after[112:116]==bytes(4)
+    assert int.from_bytes(after[120:128],'big')==2 and after[112:120]==bytes(8)
     for rec in records:
         rec['receipt']=receipt(rec['signature'],'finalized')
     (run/'receipts.json').write_text(json.dumps(dict(genesis=genesis,program_id=str(program),records=records),indent=2))
